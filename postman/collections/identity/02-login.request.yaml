@@ -1,0 +1,17 @@
+$kind: http-request
+name: Open a wallet without Resonite
+order: 2000
+method: POST
+url: '{{baseUrl}}/auth'
+headers:
+  Authorization: 'Bearer {{token}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('login succeeds', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));
+      const user = pm.response.json();
+      pm.test('wallet belongs to Auth identity', () => pm.expect(user.authUserId).to.eql('auth-postman-grid'));
+      pm.test('Resonite is optional', () => pm.expect(user.resoniteUserId).to.eql(null));
+      pm.test('wallet starts empty', () => pm.expect(Number(user.balance)).to.eql(0));
+      pm.collectionVariables.set('walletId', user.id);

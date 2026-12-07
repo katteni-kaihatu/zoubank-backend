@@ -1,0 +1,5 @@
+$kind: collection
+name: Bank identity integration
+variables:
+  baseUrl: http://127.0.0.1:3403
+  fixtureUrl: http://127.0.0.1:53435

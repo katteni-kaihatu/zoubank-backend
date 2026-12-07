@@ -1,0 +1,11 @@
+$kind: http-request
+name: Read the same wallet through Auth lookup
+order: 3000
+method: GET
+url: '{{baseUrl}}/user/auth/auth-postman-grid'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('lookup succeeds', () => pm.response.to.have.status(200));
+      pm.test('lookup preserves wallet identity', () => pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('walletId')));

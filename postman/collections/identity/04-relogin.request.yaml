@@ -1,0 +1,13 @@
+$kind: http-request
+name: Sign in again without creating a duplicate
+order: 4000
+method: POST
+url: '{{baseUrl}}/auth'
+headers:
+  Authorization: 'Bearer {{token}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('repeat login succeeds', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));
+      pm.test('wallet is reused', () => pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('walletId')));

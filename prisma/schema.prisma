@@ -21,7 +21,9 @@ enum UserRole {
 
 model User {
   id             String   @id @default(cuid())
-  resoniteUserId String   @unique
+  resoniteUserId String?  @unique
+  authUserId     String?  @unique
+  displayName    String?
   role           UserRole @default(USER)
 
   APITokenHash String?

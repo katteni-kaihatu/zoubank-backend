@@ -1,0 +1,11 @@
+$kind: http-request
+name: Get an isolated test identity
+order: 1000
+method: GET
+url: '{{fixtureUrl}}/token'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('fixture returns token', () => pm.response.to.have.status(200));
+      pm.collectionVariables.set('token', pm.response.json().token);
