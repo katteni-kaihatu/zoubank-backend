@@ -82,6 +82,7 @@ model GameApplication {
   enabled Boolean @default(true)
   maxStake Int @default(10000)
   maxReward Int @default(100000)
+  maxBonusPercent Int @default(0)
   createdAt DateTime @default(now())
   payments GamePayment[]
 }
@@ -97,7 +98,9 @@ model GamePayment {
   stake Int
   rewardLimit Int
   status String @default("PENDING")
-  payout Int?
+  payout Decimal?
+  bonusPercent Int @default(0)
+  bonusCount Int @default(0)
   createdAt DateTime @default(now())
   expiresAt DateTime
   updatedAt DateTime @updatedAt

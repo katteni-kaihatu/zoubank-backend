@@ -46,7 +46,9 @@ export class GamePaymentService {
       stake: payment.stake,
       rewardLimit: payment.rewardLimit,
       status: payment.status,
-      payout: payment.payout,
+      payout: payment.payout === null ? null : Number(payment.payout),
+      bonusPercent: payment.bonusPercent,
+      bonusCount: payment.bonusCount,
       expiresAt: payment.expiresAt.toISOString(),
       returnUrl: returnUrl.href,
     };
@@ -87,7 +89,13 @@ export class GamePaymentService {
       !data ||
       Object.keys(data).some(
         (k) =>
-          !['reference', 'payerAuthId', 'stake', 'rewardLimit'].includes(k),
+          ![
+            'reference',
+            'payerAuthId',
+            'stake',
+            'rewardLimit',
+            'bonusPercent',
+          ].includes(k),
       ) ||
       typeof data.reference !== 'string' ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
@@ -101,7 +109,9 @@ export class GamePaymentService {
       (data.stake as number) > application.maxStake ||
       !Number.isSafeInteger(data.rewardLimit) ||
       (data.rewardLimit as number) < (data.stake as number) ||
-      (data.rewardLimit as number) > application.maxReward
+      (data.rewardLimit as number) > application.maxReward ||
+      ![0, 1, 5, 25].includes((data.bonusPercent ?? 0) as number) ||
+      ((data.bonusPercent ?? 0) as number) > application.maxBonusPercent
     )
       throw new BadRequestException('Invalid game payment');
     const input = {
@@ -109,6 +119,7 @@ export class GamePaymentService {
       payerAuthId: data.payerAuthId,
       stake: data.stake as number,
       rewardLimit: data.rewardLimit as number,
+      bonusPercent: (data.bonusPercent ?? 0) as number,
     };
     const payment = await this.db.gamePayment
       .upsert({
@@ -146,7 +157,8 @@ export class GamePaymentService {
     if (
       payment.payerAuthId !== input.payerAuthId ||
       payment.stake !== input.stake ||
-      payment.rewardLimit !== input.rewardLimit
+      payment.rewardLimit !== input.rewardLimit ||
+      payment.bonusPercent !== input.bonusPercent
     ) {
       throw new ConflictException('The payment reference is already in use');
     }
@@ -272,6 +284,7 @@ export class GamePaymentService {
     app: GameApplication,
     action: 'start' | 'settle' | 'refund' | 'cancel',
     amount?: number,
+    bonusCount = 0,
   ) {
     return this.db.$transaction(async (tx) => {
       const payment = await this.locked(tx, id);
@@ -303,11 +316,25 @@ export class GamePaymentService {
         if (
           !Number.isSafeInteger(amount) ||
           amount! < 0 ||
-          amount! > payment.rewardLimit
+          amount! > payment.rewardLimit ||
+          !Number.isSafeInteger(bonusCount) ||
+          bonusCount < 0 ||
+          bonusCount > 2147483647 ||
+          (bonusCount > 0 && payment.bonusPercent === 0)
         )
           throw new BadRequestException('Invalid reward');
+        const unit =
+          [1, 5].includes(payment.bonusPercent)
+            ? Math.floor((payment.stake * payment.bonusPercent) / 100)
+            : (payment.stake * payment.bonusPercent) / 100;
+        const total = amount! + unit * bonusCount;
+        if (!Number.isSafeInteger(total * 4))
+          throw new BadRequestException('Invalid reward');
         if (payment.status === 'SETTLED') {
-          if (payment.payout !== amount)
+          if (
+            Number(payment.payout) !== total ||
+            payment.bonusCount !== bonusCount
+          )
             throw new ConflictException('Reward already settled');
           return this.describe(payment);
         }
@@ -318,14 +345,14 @@ export class GamePaymentService {
           payment,
           app.walletId,
           payment.payerId,
-          amount!,
+          total,
           '報酬',
           true,
         );
         return this.describe(
           await tx.gamePayment.update({
             where: { id },
-            data: { status: 'SETTLED', payout: amount },
+            data: { status: 'SETTLED', payout: total, bonusCount },
             include: { application: true },
           }),
         );

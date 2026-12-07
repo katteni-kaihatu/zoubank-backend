@@ -7,7 +7,7 @@ headers:
   Content-Type: application/json
 body:
   type: json
-  content: '{"reference":"{{reference}}","payerAuthId":"{{payerAuthId}}","stake":100,"rewardLimit":510}'
+  content: '{"reference":"{{reference}}","payerAuthId":"{{payerAuthId}}","stake":100,"rewardLimit":500,"bonusPercent":1}'
 scripts:
   - type: beforeRequest
     language: text/javascript
@@ -21,6 +21,7 @@ scripts:
         const value = pm.response.json();
         pm.expect(value.status).to.eql('PENDING');
         pm.expect(value.stake).to.eql(100);
-        pm.expect(value.rewardLimit).to.eql(510);
+        pm.expect(value.rewardLimit).to.eql(500);
+        pm.expect(value.bonusPercent).to.eql(1);
         pm.collectionVariables.set('paymentId', value.id);
       });

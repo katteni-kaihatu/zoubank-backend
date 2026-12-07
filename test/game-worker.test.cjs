@@ -11,12 +11,12 @@ const { UserService } = require('../dist/user/user.service');
 const { GamePaymentService } = require('../dist/game/game-payment.service');
 
 test('real bank HTTP and worker recover one paid game without duplicate money', { timeout: 90000 }, async () => {
-  assert.match(process.env.DATABASE_URL ?? '', /\/bank_games_test(?:\?|$)/);
+  assert.match(process.env.DATABASE_URL ?? '', /\/bank_games_test(?:_v6)?(?:\?|$)/);
   const root = process.env.BUBBLE_TEST_MISSKEY_ROOT;
   assert.ok(root, 'Set BUBBLE_TEST_MISSKEY_ROOT to the Misskey checkout');
   const requireMisskey = createRequire(path.join(root, 'packages/backend/package.json'));
   const { Pool } = requireMisskey('pg');
-  const sql = new Pool({ host: '127.0.0.1', port: 55436, database: 'bubble_test', user: 'postgres', password: 'bubble-local-only' });
+  const sql = new Pool({ host: '127.0.0.1', port: 55436, database: process.env.BUBBLE_TEST_DATABASE ?? 'bubble_test', user: 'postgres', password: 'bubble-local-only' });
   const db = new PrismaService();
   const users = new UserService(db);
   const service = new GamePaymentService(db, users);
@@ -24,11 +24,11 @@ test('real bank HTTP and worker recover one paid game without duplicate money', 
   const secret = randomBytes(48).toString('base64url');
   const owner = await users.upsertUserByAuthIdentity('worker-fixture', null, '連携テスト');
   const bot = await db.user.create({ data: { role: 'BOT', accountName: 'worker test', branchName: '試験', accountNumber: String(Date.now()).slice(-7) } });
-  const app = await db.gameApplication.create({ data: { name: 'worker test', walletId: bot.id, returnUrl: 'http://localhost:3200/bubble-challenge', apiKeyHash: createHash('sha256').update(key).digest('hex') } });
+  const app = await db.gameApplication.create({ data: { name: 'worker test', walletId: bot.id, returnUrl: 'http://localhost:3200/bubble-challenge', maxBonusPercent: 25, apiKeyHash: createHash('sha256').update(key).digest('hex') } });
   await db.user.update({ where: { id: owner.id }, data: { balance: 3000 } });
   await sql.query('DELETE FROM bubble_game_session');
   await sql.query(`INSERT INTO meta (id) VALUES ('bubble-test') ON CONFLICT DO NOTHING`);
-  await sql.query(`UPDATE meta SET "bubbleGameSettings"=$1, "bubbleGameApiKey"=$2`, [JSON.stringify({ enabled: true, bankApiUrl: 'http://127.0.0.1:53501', bankPageUrl: 'http://localhost:53500', authUrl: 'https://auth.resonite.love', stakes: [100, 200, 500], rewardMultiplier: 5, fragmentPercent: 10, fragmentEvery: 8, idleSeconds: 30 }), key]);
+  await sql.query(`UPDATE meta SET "bubbleGameSettings"=$1, "bubbleGameApiKey"=$2`, [JSON.stringify({ enabled: true, bankApiUrl: 'http://127.0.0.1:53503', bankPageUrl: 'http://localhost:53500', authUrl: 'https://auth.resonite.love', stakes: [100, 200, 500], rewardMultiplier: 5, fragmentPercent: 10, fragmentEvery: 8, bonusChancePercent: 100, idleSeconds: 30 }), key]);
   let bank;
   let worker;
   const output = [];
@@ -53,24 +53,27 @@ test('real bank HTTP and worker recover one paid game without duplicate money', 
   };
   const startWorker = async () => {
     worker = launch(process.execPath, ['built/bubble-worker.js'], {
-      cwd: path.join(root, 'packages/backend'), env: { ...process.env, MISSKEY_CONFIG_YML: 'bubble-test.yml', BUBBLE_WORKER_SECRET: secret, BUBBLE_WORKER_PORT: '54832' },
+      cwd: path.join(root, 'packages/backend'), env: { ...process.env, MISSKEY_CONFIG_YML: process.env.BUBBLE_TEST_CONFIG ?? 'bubble-test.yml', BUBBLE_WORKER_SECRET: secret, BUBBLE_WORKER_PORT: '54834' },
     });
-    await ready('http://127.0.0.1:54832');
+    await ready('http://127.0.0.1:54834');
   };
   const command = async body => {
-    const response = await fetch('http://127.0.0.1:54832/command', { method: 'POST', headers: { 'content-type': 'application/json', 'x-bubble-secret': secret }, body: JSON.stringify({ userId: 'workerfixture', ...body }) });
-    const result = await response.json();
-    assert.equal(response.status, 200, JSON.stringify(result));
-    assert.ok(!JSON.stringify(result).includes(key));
-    return result.session;
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const response = await fetch('http://127.0.0.1:54834/command', { method: 'POST', headers: { 'content-type': 'application/json', 'x-bubble-secret': secret }, body: JSON.stringify({ userId: 'workerfixture', ...body }) });
+      const result = await response.json();
+      if (response.status === 400 && result.error === '試合情報を同期しています。' && attempt < 39) { await wait(50); continue; }
+      assert.equal(response.status, 200, JSON.stringify(result));
+      assert.ok(!JSON.stringify(result).includes(key));
+      return result.session;
+    }
   };
   try {
-    bank = launch(process.execPath, ['dist/main.js'], { cwd: path.resolve(__dirname, '..'), env: { ...process.env, PORT: '53501', HOST: '127.0.0.1', SESSION_SECRET: secret, REDIS_URL: 'redis://127.0.0.1:56380/13', APP_AUDIENCE: 'http://localhost:53500', BANK_PUBLIC_ORIGIN: 'http://localhost:53500' } });
-    await ready('http://127.0.0.1:53501');
+    bank = launch(process.execPath, ['dist/main.js'], { cwd: path.resolve(__dirname, '..'), env: { ...process.env, PORT: '53503', HOST: '127.0.0.1', SESSION_SECRET: secret, REDIS_URL: 'redis://127.0.0.1:56380/13', APP_AUDIENCE: 'http://localhost:53500', BANK_PUBLIC_ORIGIN: 'http://localhost:53500' } });
+    await ready('http://127.0.0.1:53503');
     if (process.env.RUN_POSTMAN === '1') {
       await mkdir('.tmp', { recursive: true });
       await writeFile('.tmp/game.environment.json', JSON.stringify({ name: 'Isolated game test', values: [
-        { key: 'baseUrl', value: 'http://127.0.0.1:53501', enabled: true },
+        { key: 'baseUrl', value: 'http://127.0.0.1:53503', enabled: true },
         { key: 'bearerToken', value: key, enabled: true },
         { key: 'payerAuthId', value: 'worker-fixture', enabled: true },
       ] }));
@@ -108,8 +111,8 @@ test('real bank HTTP and worker recover one paid game without duplicate money', 
     const deferred = await command({ action: 'finish', id: pending.id, frame: 60, inputs: [...inputs, { frame: 60, sequence: 2, operation: 'surrender', x: 225 }] });
     assert.equal(deferred.phase, 'settling');
     await stop(worker);
-    bank = launch(process.execPath, ['dist/main.js'], { cwd: path.resolve(__dirname, '..'), env: { ...process.env, PORT: '53501', HOST: '127.0.0.1', SESSION_SECRET: secret, REDIS_URL: 'redis://127.0.0.1:56380/13', APP_AUDIENCE: 'http://localhost:53500' } });
-    await ready('http://127.0.0.1:53501'); await startWorker();
+    bank = launch(process.execPath, ['dist/main.js'], { cwd: path.resolve(__dirname, '..'), env: { ...process.env, PORT: '53503', HOST: '127.0.0.1', SESSION_SECRET: secret, REDIS_URL: 'redis://127.0.0.1:56380/13', APP_AUDIENCE: 'http://localhost:53500' } });
+    await ready('http://127.0.0.1:53503'); await startWorker();
     let settled;
     for (let i = 0; i < 60; i++) {
       settled = await command({ action: 'poll', id: pending.id });
@@ -151,6 +154,36 @@ test('real bank HTTP and worker recover one paid game without duplicate money', 
       assert.equal(finished.phase, 'settled');
     }
     assert.equal(Number((await db.user.findUniqueOrThrow({ where: { id: owner.id } })).balance), 2600);
+    await sql.query(`UPDATE meta SET \"bubbleGameSettings\"=jsonb_set(\"bubbleGameSettings\",'{bonusChancePercent}','50')`);
+    const bonusEntry = await command({ action: 'create', authId: 'worker-fixture', stake: 100 });
+    const bonusPayment = await db.gamePayment.findFirstOrThrow({ where: { reference: bonusEntry.id } });
+    assert.equal(bonusPayment.bonusPercent, 1);
+    const { pathToFileURL } = require('node:url');
+    const { DropAndFusionGame } = await import(pathToFileURL(path.join(root, 'packages/misskey-bubble-game/built/index.js')).href);
+    let seed;
+    for (let i = 0; i < 1000; i++) {
+      const probe = new DropAndFusionGame({ seed: `bank-clear-${i}`, gameMode: 'normal', bonusChancePercent: 50 });
+      let stock;
+      probe.on('changeStock', value => { stock = value; }); probe.start();
+      const selected = stock[0].mono.level === 2 && stock[1].mono.isBonus;
+      probe.dispose();
+      if (selected) { seed = `bank-clear-${i}`; break; }
+    }
+    assert.ok(seed);
+    await stop(worker);
+    await sql.query(`UPDATE bubble_game_session SET data=jsonb_set(data,'{seed}',$2::jsonb) WHERE id=$1`, [bonusEntry.id, JSON.stringify(seed)]);
+    await startWorker();
+    await service.approve(bonusPayment.id, owner.id, {});
+    await command({ action: 'resume', id: bonusEntry.id });
+    await wait(300);
+    const bonusInputs = [{ frame: 30, sequence: 1, operation: 'drop', x: 225 }, { frame: 90, sequence: 2, operation: 'drop', x: 225 }];
+    const earned = await command({ action: 'sync', id: bonusEntry.id, frame: 210, inputs: bonusInputs });
+    assert.equal(earned.bonusClears, 1);
+    assert.equal(earned.bonusUnits, 2);
+    assert.equal(earned.earned, 2);
+    const bonusFinal = await command({ action: 'finish', id: bonusEntry.id, frame: 210, inputs: [...bonusInputs, { frame: 210, sequence: 3, operation: 'surrender', x: 225 }] });
+    assert.equal(bonusFinal.phase, 'settled');
+    assert.equal(Number((await db.user.findUniqueOrThrow({ where: { id: owner.id } })).balance), 2502);
   } finally {
     await stop(worker); await stop(bank); await sql.end(); await db.$disconnect();
   }

@@ -26,6 +26,7 @@ export class GamePaymentController {
       walletId: app.walletId,
       maxStake: app.maxStake,
       maxReward: app.maxReward,
+      maxBonusPercent: app.maxBonusPercent,
     };
   }
 
@@ -83,7 +84,7 @@ export class GamePaymentController {
     if (
       !body ||
       Array.isArray(body) ||
-      Object.keys(body).some((k) => k !== 'amount')
+      Object.keys(body).some((k) => !['amount', 'bonusCount'].includes(k))
     )
       throw new BadRequestException();
     return this.service.transition(
@@ -91,6 +92,7 @@ export class GamePaymentController {
       await this.service.authenticate(auth),
       'settle',
       body.amount as number,
+      (body.bonusCount ?? 0) as number,
     );
   }
 

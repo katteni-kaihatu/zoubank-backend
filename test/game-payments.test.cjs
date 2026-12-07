@@ -6,7 +6,7 @@ const { UserService } = require('../dist/user/user.service');
 const { GamePaymentService } = require('../dist/game/game-payment.service');
 
 test('game payments preserve ownership and exactly-once money movement', async t => {
-  assert.match(process.env.DATABASE_URL ?? '', /\/bank_games_test(?:\?|$)/, 'Only an isolated bank_games_test database is allowed');
+  assert.match(process.env.DATABASE_URL ?? '', /\/bank_games_test(?:_v6)?(?:\?|$)/, 'Only an isolated bank_games_test database is allowed');
   const db = new PrismaService();
   const users = new UserService(db);
   const service = new GamePaymentService(db, users);
@@ -26,6 +26,46 @@ test('game payments preserve ownership and exactly-once money movement', async t
   const balance = async id => Number((await db.user.findUniqueOrThrow({ where: { id } })).balance);
   try {
     await db.user.update({ where: { id: owner.id }, data: { balance: 5000 } });
+    await t.test('pair bonuses require explicit application permission and retain immutable terms', async () => {
+      await assert.rejects(make({ bonusPercent: 25 }), { status: 400 });
+      const bonusApp = await db.gameApplication.update({ where: { id: app.id }, data: { maxBonusPercent: 25 } });
+      const reference = randomUUID();
+      const input = { reference, payerAuthId: 'game-owner', stake: 200, rewardLimit: 1000, bonusPercent: 25 };
+      const p = await service.create(bonusApp, input);
+      assert.equal(p.bonusPercent, 25);
+      await assert.rejects(service.create(bonusApp, { ...input, bonusPercent: 0 }), { status: 409 });
+      await service.approve(p.id, owner.id, {});
+      await service.transition(p.id, bonusApp, 'start');
+      await assert.rejects(service.transition(p.id, bonusApp, 'settle', 1001, 1), { status: 400 });
+      await assert.rejects(service.transition(p.id, bonusApp, 'settle', 0, -1), { status: 400 });
+      const before = await balance(owner.id);
+      const result = await service.transition(p.id, bonusApp, 'settle', 1000, 3000);
+      assert.equal(result.payout, 151000); // Bonus pairs have no gameplay or application-total cap.
+      assert.equal(await balance(owner.id), before + 151000);
+      await service.transition(p.id, bonusApp, 'settle', 1000, 3000);
+      assert.equal(await balance(owner.id), before + 151000);
+      await assert.rejects(service.transition(p.id, bonusApp, 'settle', 950, 3001), { status: 409 });
+      const quarter = await service.create(bonusApp, { reference: randomUUID(), payerAuthId: 'game-owner', stake: 1, rewardLimit: 5, bonusPercent: 25 });
+      await service.approve(quarter.id, owner.id, {});
+      await service.transition(quarter.id, bonusApp, 'start');
+      assert.equal((await service.transition(quarter.id, bonusApp, 'settle', 0, 1)).payout, 0.25);
+      for (const percent of [1, 5]) for (const stake of [100, 119, 200, 500]) {
+        const clear = await service.create(bonusApp, { reference: randomUUID(), payerAuthId: 'game-owner', stake, rewardLimit: stake * 5, bonusPercent: percent });
+        await service.approve(clear.id, owner.id, {});
+        await service.transition(clear.id, bonusApp, 'start');
+        const before = await balance(owner.id);
+        const result = await service.transition(clear.id, bonusApp, 'settle', 0, 11);
+        assert.equal(result.payout, Math.floor(stake * percent / 100) * 11);
+        assert.equal(Number.isInteger(result.payout), true);
+        await service.transition(clear.id, bonusApp, 'settle', 0, 11);
+        assert.equal(await balance(owner.id), before + result.payout);
+        await assert.rejects(service.transition(clear.id, bonusApp, 'settle', 0, 12), { status: 409 });
+      }
+      // Keep the historical cases below independent from this new reward fixture.
+      await db.transaction.deleteMany();
+      await db.user.update({ where: { id: owner.id }, data: { balance: 5000 } });
+      await db.user.update({ where: { id: bot.id }, data: { balance: 0 } });
+    });
     await t.test('keys are scoped, hashed and revocable', async () => {
       assert.equal((await service.authenticate(`Bearer ${key}`)).id, app.id);
       await assert.rejects(service.authenticate('Bearer invalid'), { status: 401 });
