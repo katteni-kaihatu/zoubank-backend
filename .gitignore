@@ -57,3 +57,10 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
 db/
 redis/
+
+# Local generated tooling (the hand-maintained contract and requests are tracked)
+/postman/collections/Bank account contract/
+/postman/skills/*
+!/postman/skills/api-builder/
+/.postman/skills.json
+/.postman/workflows.yaml

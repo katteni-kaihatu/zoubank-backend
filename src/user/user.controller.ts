@@ -10,7 +10,6 @@ import {
   Session,
 } from '@nestjs/common';
 import { UserService } from './user.service';
-import { User } from '@prisma/client';
 
 @Controller('user')
 export class UserController {
@@ -28,10 +27,7 @@ export class UserController {
   }
 
   @Put('/')
-  updateUser(
-    @Session() session: Record<string, any>,
-    @Body() data: Pick<User, 'accountNumber' | 'branchName'>,
-  ) {
+  updateUser(@Session() session: Record<string, any>, @Body() data: unknown) {
     if (!session.user?.id) {
       throw new HttpException('Unauthorized', 401);
     }

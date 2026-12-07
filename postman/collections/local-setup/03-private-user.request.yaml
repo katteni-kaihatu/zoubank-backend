@@ -1,0 +1,10 @@
+$kind: http-request
+name: Proxy preserves authentication requirements
+order: 3000
+method: GET
+url: '{{bankOrigin}}/api/user'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('Anonymous session cannot read a wallet', () => pm.response.to.have.status(401));

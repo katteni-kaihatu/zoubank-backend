@@ -1,62 +1,98 @@
-import { ConflictException, Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma, User } from '@prisma/client';
+import { randomInt, createHash } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
-import { User } from '@prisma/client';
 import { mergeAuthWallets } from './account-merge';
+import { parseRecipient, RecipientTarget } from './recipient';
+import {
+  initialAccountName,
+  normalizeName,
+  normalizeNumber,
+  parseAccountFields,
+} from './account-fields';
 
-import * as crypto from 'node:crypto';
-import * as process from 'node:process';
-
-function exclude<T, K extends keyof T>(obj: T, keys: K[]): Omit<T, K> {
-  const clone = { ...obj };
-  keys.forEach((key) => {
-    delete clone[key];
+const historyInclude = {
+  incomingTransfers: {
+    include: { sender: true, recipient: true },
+    orderBy: { createdAt: 'desc' as const },
+  },
+  outgoingTransfers: {
+    include: { sender: true, recipient: true },
+    orderBy: { createdAt: 'desc' as const },
+  },
+};
+type HistoryRow = Prisma.TransactionGetPayload<{
+  include: { sender: true; recipient: true };
+}>;
+type Wallet = User & {
+  incomingTransfers?: HistoryRow[];
+  outgoingTransfers?: HistoryRow[];
+};
+function publicFields<T extends User>(user: T) {
+  const result = { ...user };
+  delete (result as Partial<User>).APITokenHash;
+  return {
+    ...result,
+    accountName:
+      user.accountName ??
+      user.displayName ??
+      user.resoniteUserId ??
+      `口座 ${user.accountNumber}`,
+  };
+}
+function safeWallet(user: Wallet) {
+  const transaction = (row: HistoryRow) => ({
+    ...row,
+    sender: row.sender ? publicFields(row.sender) : null,
+    recipient: row.recipient ? publicFields(row.recipient) : null,
   });
-  return clone;
+  return {
+    ...publicFields(user),
+    incomingTransfers: user.incomingTransfers?.map(transaction),
+    outgoingTransfers: user.outgoingTransfers?.map(transaction),
+  };
+}
+function addressConflict(error: unknown): never {
+  if (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2002'
+  )
+    throw new ConflictException('この支店名と口座番号はすでに使われています');
+  throw error;
 }
 
 @Injectable()
 export class UserService {
   logger = new Logger(this.constructor.name);
-
-  constructor(private prismaService: PrismaService) {
-    this.logger.log('UserService initialized');
-
-    this.prismaService.user
-      .findUnique({
-        where: {
-          id: 'ADMIN',
-        },
-      })
-      .then(async (admin) => {
-        if (!process.env.ADMIN_API_TOKEN) {
-          this.logger.error('ADMIN_API_TOKEN is not set');
-          return;
-        }
-        if (!admin) {
-          const AdminAPIToken = process.env.ADMIN_API_TOKEN;
-          const AdminAPITokenHash = crypto
-            .createHash('sha256')
-            .update(AdminAPIToken)
-            .digest('hex');
-          await this.prismaService.user.create({
-            data: {
-              id: 'ADMIN',
-              resoniteUserId: 'ADMIN',
-              accountNumber: '00000000',
-              APITokenHash: AdminAPITokenHash,
-              branchName: '本店',
-              role: 'ADMIN',
-              balance: 0,
-            },
-          });
-          this.logger.log('Admin user created');
-        } else {
-          this.logger.log('Admin user already exists');
-        }
-      });
+  constructor(private readonly prismaService: PrismaService) {
+    if (process.env.ADMIN_API_TOKEN) {
+      const token = process.env.ADMIN_API_TOKEN;
+      void this.prismaService.user
+        .upsert({
+          where: { id: 'ADMIN' },
+          update: {},
+          create: {
+            id: 'ADMIN',
+            resoniteUserId: 'ADMIN',
+            accountName: '管理口座',
+            accountNumber: '00000000',
+            branchName: '本店',
+            role: 'ADMIN',
+            balance: 0,
+            APITokenHash: createHash('sha256').update(token).digest('hex'),
+          },
+        })
+        .catch((error) => this.logger.error(error.message));
+    }
   }
 
-  async getUserById(id: User['resoniteUserId']) {
+  async getUserById(id: string | null) {
     const alias = id
       ? await this.prismaService.userAlias.findUnique({
           where: { key: `wallet:${id}` },
@@ -64,57 +100,18 @@ export class UserService {
       : null;
     const user = await this.prismaService.user.findUnique({
       where: { id: alias?.userId ?? id ?? '' },
-      include: {
-        incomingTransfers: {
-          include: {
-            sender: true,
-            recipient: true,
-          },
-          orderBy: {
-            createdAt: 'desc',
-          },
-        },
-        outgoingTransfers: {
-          include: {
-            sender: true,
-            recipient: true,
-          },
-          orderBy: {
-            createdAt: 'desc',
-          },
-        },
-      },
+      include: historyInclude,
     });
-    return user ? exclude(user, ['APITokenHash']) : null;
+    return user ? safeWallet(user) : null;
   }
-
-  async getUserByResoniteUserId(resoniteUserId: User['resoniteUserId']) {
+  async getUserByResoniteUserId(resoniteUserId: string | null) {
+    if (!resoniteUserId) return null;
     const user = await this.prismaService.user.findUnique({
-      where: { resoniteUserId: resoniteUserId ?? '' },
-      include: {
-        incomingTransfers: {
-          include: {
-            sender: true,
-            recipient: true,
-          },
-          orderBy: {
-            createdAt: 'desc',
-          },
-        },
-        outgoingTransfers: {
-          include: {
-            sender: true,
-            recipient: true,
-          },
-          orderBy: {
-            createdAt: 'desc',
-          },
-        },
-      },
+      where: { resoniteUserId },
+      include: historyInclude,
     });
-    return user ? exclude(user, ['APITokenHash']) : null;
+    return user ? safeWallet(user) : null;
   }
-
   async getUserByAuthId(authUserId: string) {
     const alias = await this.prismaService.userAlias.findUnique({
       where: { key: `auth:${authUserId}` },
@@ -122,9 +119,8 @@ export class UserService {
     const user = await this.prismaService.user.findUnique({
       where: alias ? { id: alias.userId } : { authUserId },
     });
-    return user ? exclude(user, ['APITokenHash']) : null;
+    return user ? safeWallet(user) : null;
   }
-
   async upsertUserByAuthIdentity(
     authUserId: string,
     resoniteUserId: string | null,
@@ -136,9 +132,8 @@ export class UserService {
       { id: authUserId, aliases, resoniteUserId, displayName },
       true,
     );
-    return exclude(user!, ['APITokenHash']);
+    return safeWallet(user!);
   }
-
   async reconcileAuthIdentity(
     authUserId: string,
     aliases: string[],
@@ -150,84 +145,186 @@ export class UserService {
       { id: authUserId, aliases, resoniteUserId, displayName },
       false,
     );
-    return user ? exclude(user, ['APITokenHash']) : null;
+    return user ? safeWallet(user) : null;
+  }
+  async getUserByUnknownId(id: string) {
+    return id.startsWith('U-')
+      ? this.getUserByResoniteUserId(id)
+      : this.getUserById(id);
   }
 
-  async getUserByUnknownId(id: string) {
-    if (id.startsWith('U-')) {
-      return this.getUserByResoniteUserId(id);
-    } else {
-      return this.getUserById(id);
+  private async createWallet(
+    data: Omit<Prisma.UserUncheckedCreateInput, 'accountNumber'> & {
+      accountNumber?: string;
+    },
+  ) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const user = await this.prismaService.user.create({
+          data: {
+            ...data,
+            accountNumber:
+              data.accountNumber ?? randomInt(1000000, 10000000).toString(),
+          },
+          include: historyInclude,
+        });
+        return safeWallet(user);
+      } catch (error) {
+        if (
+          !data.accountNumber &&
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === 'P2002' &&
+          attempt < 4
+        )
+          continue;
+        return addressConflict(error);
+      }
     }
   }
-
   async createUser(data: Pick<User, 'resoniteUserId'>) {
-    const newUser = await this.prismaService.user.create({
-      data: {
-        resoniteUserId: data.resoniteUserId,
-        // 7桁のランダムな数字を文字列に変換してアカウント番号として設定
-        accountNumber: Math.floor(1000000 + Math.random() * 9000000).toString(),
-        branchName: '本店',
-        role: 'USER',
-        balance: 0,
-      },
-      include: {
-        incomingTransfers: {
-          include: {
-            sender: true,
-            recipient: true,
+    return this.createWallet({
+      resoniteUserId: data.resoniteUserId,
+      accountName: initialAccountName(data.resoniteUserId),
+      branchName: '本店',
+      role: 'USER',
+      balance: 0,
+    });
+  }
+  async upsertUserByResoniteUserId(resoniteUserId: string | null) {
+    if (!resoniteUserId)
+      throw new BadRequestException('Resonite ID is required');
+    const current = await this.getUserByResoniteUserId(resoniteUserId);
+    return current ?? this.createUser({ resoniteUserId });
+  }
+  async ownerFor(actorId: string) {
+    const user = await this.getUserById(actorId);
+    if (!user) throw new NotFoundException('Account not found');
+    return user.ownerId ?? user.id;
+  }
+  async listAccounts(actorId: string) {
+    const ownerId = await this.ownerFor(actorId);
+    const rows = await this.prismaService.user.findMany({
+      where: { OR: [{ id: ownerId }, { ownerId }] },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    return rows
+      .sort((a, b) => Number(b.id === ownerId) - Number(a.id === ownerId))
+      .map(safeWallet);
+  }
+  async getOwnedAccount(actorId: string, id: string) {
+    const ownerId = await this.ownerFor(actorId);
+    const user = await this.getUserById(id);
+    if (!user || (user.id !== ownerId && user.ownerId !== ownerId))
+      throw new NotFoundException('Account not found');
+    return user;
+  }
+  async createOwnedAccount(actorId: string, body: unknown) {
+    const fields = parseAccountFields(body, true);
+    const ownerId = await this.ownerFor(actorId);
+    return this.createWallet({
+      ownerId,
+      accountName: fields.accountName!,
+      branchName: fields.branchName!,
+      accountNumber: fields.accountNumber,
+      role: 'USER',
+      balance: 0,
+    });
+  }
+  async updateOwnedAccount(actorId: string, id: string, body: unknown) {
+    const fields = parseAccountFields(body);
+    const user = await this.getOwnedAccount(actorId, id);
+    try {
+      return safeWallet(
+        await this.prismaService.user.update({
+          where: { id: user.id },
+          data: fields,
+        }),
+      );
+    } catch (error) {
+      return addressConflict(error);
+    }
+  }
+  async updateUser(id: string, data: unknown) {
+    return this.updateOwnedAccount(id, id, data);
+  }
+  async resolveAccount(query: Record<string, unknown>) {
+    const keys = Object.keys(query);
+    if (
+      keys.some(
+        (key) =>
+          !['recipient', 'id', 'branchName', 'accountNumber'].includes(key),
+      )
+    )
+      throw new BadRequestException('Invalid recipient');
+    let target: RecipientTarget;
+    if ('recipient' in query) {
+      if (keys.length !== 1)
+        throw new BadRequestException('送金先を1つ指定してください');
+      target = parseRecipient(query.recipient);
+    } else if ('id' in query) {
+      if (
+        keys.length !== 1 ||
+        typeof query.id !== 'string' ||
+        !query.id ||
+        query.id.length > 128
+      )
+        throw new BadRequestException('Invalid recipient');
+      target = parseRecipient(query.id);
+    } else {
+      const branchName = normalizeName(query.branchName, '支店名');
+      const accountNumber = normalizeNumber(query.accountNumber);
+      target = { kind: 'address', branchName, accountNumber };
+    }
+    let user: User | Awaited<ReturnType<UserService['getUserById']>>;
+    if (target.kind === 'address')
+      user = await this.prismaService.user.findUnique({
+        where: {
+          branchName_accountNumber: {
+            branchName: target.branchName,
+            accountNumber: target.accountNumber,
           },
         },
-        outgoingTransfers: {
-          include: {
-            sender: true,
-            recipient: true,
-          },
-        },
-      },
-    });
-    return exclude(newUser, ['APITokenHash']);
+      });
+    else if (target.kind === 'kokoauth')
+      user = await this.getUserByAuthId(target.id);
+    else if (target.kind === 'resonite')
+      user = await this.getUserByResoniteUserId(target.id);
+    else user = await this.getUserById(target.id);
+    if (!user) throw new NotFoundException('送金先の口座が見つかりません');
+    if (
+      (target.kind === 'kokoauth' || target.kind === 'resonite') &&
+      user.ownerId
+    ) {
+      user = await this.getUserById(user.ownerId);
+      if (!user) throw new NotFoundException('メイン口座が見つかりません');
+    }
+    return {
+      id: user.id,
+      accountName:
+        user.accountName ??
+        user.displayName ??
+        user.resoniteUserId ??
+        `口座 ${user.accountNumber}`,
+      branchName: user.branchName,
+      accountNumber: user.accountNumber,
+      matchedBy: target.kind,
+      isMainAccount: user.ownerId === null,
+    };
   }
-
-  async upsertUserByResoniteUserId(resoniteUserId: User['resoniteUserId']) {
-    // 既にユーザーが存在する場合は返す、存在しない場合は新規作成
-    const user = await this.prismaService.user.upsert({
-      where: { resoniteUserId: resoniteUserId },
-      update: {},
-      create: {
-        resoniteUserId: resoniteUserId,
-        accountNumber: Math.floor(1000000 + Math.random() * 9000000).toString(),
-        branchName: '本店',
-        role: 'USER',
-        balance: 0,
-      },
-    });
-    return exclude(user, ['APITokenHash']);
-  }
-
-  async updateUser(id: User['resoniteUserId'], data: Partial<User>) {
-    const current = await this.getUserById(id);
-    if (!current) throw new ConflictException('Wallet not found');
-    const user = await this.prismaService.user.update({
-      where: { id: current.id },
-      data: data,
-    });
-    return exclude(user, ['APITokenHash']);
-  }
-
-  // for Admin
   findUserByAPITokenHash(APITokenHash: string) {
-    return this.prismaService.user.findFirst({
-      where: { APITokenHash: APITokenHash },
-    });
+    return this.prismaService.user.findFirst({ where: { APITokenHash } });
   }
-
-  createUserAdmin(
+  async createUserAdmin(
     data: Partial<User> &
       Pick<User, 'resoniteUserId' | 'branchName' | 'accountNumber'>,
   ) {
-    return this.prismaService.user.create({
-      data: data,
+    return this.createWallet({
+      ...data,
+      branchName: normalizeName(data.branchName, '支店名'),
+      accountName: data.accountName
+        ? normalizeName(data.accountName)
+        : initialAccountName(data.resoniteUserId),
+      accountNumber: normalizeNumber(data.accountNumber),
     });
   }
 }

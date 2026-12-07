@@ -1,0 +1,31 @@
+name: zoubank-local-dev
+services:
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: zoubank_dev
+      POSTGRES_PASSWORD: zoubank-dev-only
+      POSTGRES_DB: zoubank_dev
+    ports:
+      - "127.0.0.1:55435:5432"
+    volumes:
+      - zoubank_dev_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zoubank_dev -d zoubank_dev"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:56380:6379"
+    volumes:
+      - zoubank_dev_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+volumes:
+  zoubank_dev_data:
+  zoubank_dev_redis:

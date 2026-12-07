@@ -1,0 +1,15 @@
+$kind: http-request
+name: Reject mixed selectors
+order: 24000
+method: GET
+url: '{{baseUrl}}/accounts/resolve?recipient={{mainAuthId}}&id={{accountId}}'
+queryParams:
+  recipient: '{{mainAuthId}}'
+  id: '{{accountId}}'
+headers:
+  Cookie: '{{bankCookie}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('ambiguous input is rejected',()=>pm.response.to.have.status(400));

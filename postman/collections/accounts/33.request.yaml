@@ -1,0 +1,16 @@
+$kind: http-request
+name: Reject branch changes through the legacy endpoint
+order: 9260
+method: PUT
+url: '{{baseUrl}}/user'
+headers:
+  Cookie: '{{bankCookie}}'
+body:
+  type: json
+  content: |
+    {"branchName":"変更した支店"}
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('legacy endpoint also rejects branch changes',()=>pm.response.to.have.status(400));

@@ -1,0 +1,14 @@
+$kind: http-request
+name: Reject a malformed prefixed KokoAuth ID
+order: 28000
+method: GET
+url: '{{baseUrl}}/accounts/resolve?recipient=koko_not-a-uuid'
+queryParams:
+  recipient: koko_not-a-uuid
+headers:
+  Cookie: '{{bankCookie}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('malformed prefixed ID is rejected',()=>pm.response.to.have.status(400));

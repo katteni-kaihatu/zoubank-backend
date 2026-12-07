@@ -1,0 +1,213 @@
+openapi: 3.0.3
+info:
+  title: Zoubank multiple accounts
+  version: 0.4.0
+  description: |
+    A signed-in owner has one legacy/main wallet and any number of additional wallets.
+    Existing wallet IDs, balances, transaction references and legacy API-token behavior remain.
+    Names belong to wallets and are not overwritten by a KokoAuth display-name update.
+    Branch names are NFC-normalized and trimmed; account numbers are seven ASCII digits
+    (full-width input is normalized). The branch/name-number pair is unique in PostgreSQL.
+    Branch names and account numbers are assigned at creation and cannot be updated afterwards.
+servers:
+  - url: http://127.0.0.1:53451
+security:
+  - bankSession: []
+paths:
+  /accounts:
+    get:
+      operationId: listOwnedAccounts
+      summary: List the main account first, then all additional accounts
+      responses:
+        '200':
+          description: Only accounts belonging to the signed-in owner, without transaction history
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Account' }
+        '401': { description: Sign-in required }
+    post:
+      operationId: createOwnedAccount
+      summary: Create a zero-balance additional account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [accountName, branchName]
+              properties:
+                accountName: { $ref: '#/components/schemas/Name' }
+                branchName: { $ref: '#/components/schemas/Name' }
+                accountNumber: { type: string, pattern: '^[0-9]{7}$' }
+      responses:
+        '201':
+          description: Account created, without moving money from another account
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '400': { description: 'Invalid fields, name, or account number' }
+        '401': { description: Sign-in required }
+        '409': { description: Branch and account number already exist }
+  /accounts/resolve:
+    get:
+      operationId: resolveTransferRecipient
+      summary: Automatically resolve an existing recipient; never creates an account
+      description: |
+        recipient accepts a bank receive URL, branch / seven-digit number, a wallet ID,
+        a KokoAuth ID (koko_<UUID>, with bare UUIDs accepted for compatibility), or a
+        Resonite U- ID. KokoAuth and Resonite IDs resolve to the
+        main account, including verified Auth aliases. URLs are parsed without fetching
+        them, must use /send on the configured bank origin or the production bank origin,
+        and must contain exactly one recipient selector. New links use account=<wallet ID>.
+        Legacy sendTo and branchName/accountNumber links remain accepted. Unknown or
+        ambiguous input is rejected, and no account is auto-created by lookup.
+      parameters:
+        - { in: query, name: recipient, schema: { type: string, maxLength: 2048 }, description: 'Unified pasted recipient; mutually exclusive with other selectors' }
+        - { in: query, name: branchName, schema: { type: string } }
+        - { in: query, name: accountNumber, schema: { type: string } }
+        - { in: query, name: id, schema: { type: string }, description: 'Wallet, KokoAuth ID or Resonite ID; mutually exclusive with other selectors' }
+      responses:
+        '200':
+          description: Public recipient fields only
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Recipient' }
+        '400': { description: 'Invalid or ambiguous input; supply exactly one selector' }
+        '401': { description: Sign-in required }
+        '404': { description: No matching account }
+  /accounts/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string } }
+    get:
+      operationId: readOwnedAccount
+      summary: Read an owned account and its transaction history
+      responses:
+        '200':
+          description: Account plus incomingTransfers and outgoingTransfers; secret hashes excluded recursively
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '401': { description: Sign-in required }
+        '404': { description: Account does not belong to the owner or does not exist }
+    patch:
+      operationId: updateOwnedAccount
+      summary: Update only the account name
+      description: Branch names and account numbers are immutable. Supplying either is rejected, even if unchanged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                accountName: { $ref: '#/components/schemas/Name' }
+      responses:
+        '200':
+          description: Account updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '400': { description: Invalid or unknown fields }
+        '401': { description: Sign-in required }
+        '404': { description: Account not owned }
+        '409': { description: Branch and account number already exist }
+  /user:
+    put:
+      operationId: updateLegacyMainAccount
+      summary: Update only the signed-in owner's main account name
+      description: The same immutable-branch-and-number rule as PATCH /accounts/{id} applies.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                accountName: { $ref: '#/components/schemas/Name' }
+      responses:
+        '200': { description: Account updated }
+        '400': { description: Invalid fields or immutable branch or account number supplied }
+        '401': { description: Sign-in required }
+        '409': { description: Branch and account number already exist }
+  /transaction:
+    post:
+      operationId: sendFromOwnedAccount
+      summary: Transfer from an owned account, including between the same owner's accounts
+      description: |
+        Supply either recipientId (wallet, koko_<UUID>, legacy UUID or Resonite ID)
+        or recipient (branch and number).
+        A session can debit only its main/additional accounts; a legacy API token can debit
+        only its own wallet unless it is an administrator. Positive finite decimal amounts
+        support up to 35 integer and 30 fractional digits. Debits and credits are atomic;
+        concurrent requests cannot overdraw. Transfers to the identical wallet are rejected.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [senderId, amount]
+              properties:
+                senderId: { type: string }
+                recipientId: { type: string }
+                recipient:
+                  type: object
+                  required: [branchName, accountNumber]
+                  properties:
+                    branchName: { type: string }
+                    accountNumber: { type: string }
+                amount:
+                  oneOf:
+                    - { type: string, pattern: '^[0-9]{1,35}(\.[0-9]{1,30})?$' }
+                    - { type: number, exclusiveMinimum: true, minimum: 0 }
+                memo: { type: string }
+                customData: { type: object }
+      responses:
+        '201': { description: 'Committed debit, credit and history record' }
+        '400': { description: 'Invalid amount, insufficient balance, ambiguous recipient, or identical wallet' }
+        '401': { description: Invalid session or API token }
+        '403': { description: Sender account is not owned }
+        '404': { description: Sender or recipient does not exist }
+components:
+  securitySchemes:
+    bankSession: { type: apiKey, in: cookie, name: zoubank-session }
+  schemas:
+    Name:
+      type: string
+      minLength: 1
+      maxLength: 40
+      description: 'NFC text: Unicode letters/numbers, spaces and . _ - ( ) （ ） ー ・ & apostrophe. Emoji, controls, format characters and other symbols are rejected. Existing names are retained until edited.'
+    AccountAddress:
+      type: object
+      required: [id, accountName, branchName, accountNumber]
+      properties:
+        id: { type: string }
+        accountName: { type: string }
+        branchName: { type: string }
+        accountNumber: { type: string }
+    Recipient:
+      allOf:
+        - { $ref: '#/components/schemas/AccountAddress' }
+        - type: object
+          required: [matchedBy, isMainAccount]
+          properties:
+            matchedBy: { type: string, enum: [account, address, kokoauth, resonite] }
+            isMainAccount: { type: boolean }
+    Account:
+      allOf:
+        - { $ref: '#/components/schemas/AccountAddress' }
+        - type: object
+          required: [balance, ownerId]
+          properties:
+            balance: { type: string }
+            ownerId: { type: string, nullable: true, description: 'Null for the original main account; otherwise the main account ID' }
+            displayName: { type: string, nullable: true }
+            resoniteUserId: { type: string, nullable: true }
+            role: { type: string, enum: [USER, BOT, ADMIN] }

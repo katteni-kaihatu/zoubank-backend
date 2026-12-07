@@ -1,0 +1,14 @@
+$kind: http-request
+name: 'Reject an external URL'
+order: 21000
+method: GET
+url: '{{baseUrl}}/accounts/resolve?recipient=https://example.com/send?account=invalid'
+queryParams:
+  recipient: 'https://example.com/send?account=invalid'
+headers:
+  Cookie: '{{bankCookie}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('recipient status and target',()=>{pm.response.to.have.status(400);const data=pm.response.json();});

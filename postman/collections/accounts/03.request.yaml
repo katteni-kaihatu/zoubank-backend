@@ -1,0 +1,13 @@
+$kind: http-request
+name: 'Log in as owner'
+order: 3000
+method: POST
+url: '{{baseUrl}}/auth'
+headers:
+  Authorization: 'Bearer {{token}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.collectionVariables.set('bankCookie', pm.response.headers.get('Set-Cookie').split(';')[0]);
+      pm.test('owner login',()=>{pm.response.to.have.status(201);pm.expect(pm.response.json().accountName).eq('本人名義');});

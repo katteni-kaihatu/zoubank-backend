@@ -1,0 +1,16 @@
+$kind: http-request
+name: 'Reject protected field injection'
+order: 8000
+method: PATCH
+url: '{{baseUrl}}/accounts/{{accountId}}'
+body:
+  type: json
+  content: |
+    {"balance":9999,"role":"ADMIN"}
+headers:
+  Cookie: '{{bankCookie}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('protected fields rejected',()=>pm.response.to.have.status(400));

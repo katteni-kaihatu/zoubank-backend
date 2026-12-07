@@ -1,0 +1,14 @@
+$kind: http-request
+name: 'Resolve a stable received link'
+order: 19000
+method: GET
+url: '{{baseUrl}}/accounts/resolve?recipient={{stableLink}}'
+queryParams:
+  recipient: '{{stableLink}}'
+headers:
+  Cookie: '{{bankCookie}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('recipient status and target',()=>{pm.response.to.have.status(200);const data=pm.response.json();pm.expect(data.id).eq(pm.collectionVariables.get('accountId'));pm.expect(data.matchedBy).eq('account');});

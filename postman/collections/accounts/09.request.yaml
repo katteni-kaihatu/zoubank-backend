@@ -1,0 +1,16 @@
+$kind: http-request
+name: 'Change independent account name'
+order: 9000
+method: PATCH
+url: '{{baseUrl}}/accounts/{{accountId}}'
+body:
+  type: json
+  content: |
+    {"accountName":"目的別の貯金"}
+headers:
+  Cookie: '{{bankCookie}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('renamed',()=>{pm.response.to.have.status(200);pm.expect(pm.response.json().accountName).eq('目的別の貯金');});

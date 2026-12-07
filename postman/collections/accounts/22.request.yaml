@@ -1,0 +1,14 @@
+$kind: http-request
+name: 'Unknown Auth ID does not create a wallet'
+order: 22000
+method: GET
+url: '{{baseUrl}}/accounts/resolve?recipient=00000000-0000-4000-8000-000000000000'
+queryParams:
+  recipient: '00000000-0000-4000-8000-000000000000'
+headers:
+  Cookie: '{{bankCookie}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('recipient status and target',()=>{pm.response.to.have.status(404);const data=pm.response.json();});

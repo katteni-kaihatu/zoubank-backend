@@ -1,0 +1,14 @@
+$kind: http-request
+name: Local Auth publishes a verification key
+order: 1000
+method: GET
+url: '{{authOrigin}}/api/publickey'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('Auth is available', () => pm.response.to.have.status(200));
+      pm.test('EdDSA public key is exposed', () => {
+        pm.expect(pm.response.json().alg).to.eql('EdDSA');
+        pm.expect(pm.response.json().key).to.include('BEGIN PUBLIC KEY');
+      });

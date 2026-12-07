@@ -1,0 +1,16 @@
+$kind: http-request
+name: Reject changing an existing branch name
+order: 9250
+method: PATCH
+url: '{{baseUrl}}/accounts/{{accountId}}'
+headers:
+  Cookie: '{{bankCookie}}'
+body:
+  type: json
+  content: |
+    {"branchName":"変更した支店","accountName":"拒否される変更"}
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('branch change is rejected',()=>{pm.response.to.have.status(400);pm.expect(pm.response.json().message).eq('支店名は作成後に変更できません');});

@@ -24,6 +24,11 @@ model User {
   resoniteUserId String?  @unique
   authUserId     String?  @unique
   displayName    String?
+  accountName    String?
+  ownerId        String?
+  owner          User?    @relation("OwnedAccounts", fields: [ownerId], references: [id], onDelete: Restrict)
+  accounts       User[]   @relation("OwnedAccounts")
+  createdAt      DateTime @default(now())
   role           UserRole @default(USER)
 
   APITokenHash String?
@@ -38,6 +43,8 @@ model User {
   aliases UserAlias[]
 
   @@index([resoniteUserId])
+  @@index([ownerId])
+  @@unique([branchName, accountNumber])
 }
 
 model UserAlias {

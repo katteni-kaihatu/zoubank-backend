@@ -4,3 +4,6 @@ node_modules
 .env.*
 dist
 coverage
+build
+.postman
+postman

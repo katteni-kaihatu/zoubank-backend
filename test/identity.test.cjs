@@ -10,6 +10,7 @@ test('Auth account ownership with PostgreSQL', async t => {
     const prisma = new PrismaService();
     await prisma.userAlias.deleteMany();
     await prisma.transaction.deleteMany();
+    await prisma.user.deleteMany({where: {ownerId: {not: null}}});
     await prisma.user.deleteMany();
     await prisma.user.create({data: {id: 'ADMIN', resoniteUserId: 'ADMIN', role: 'ADMIN', branchName: '本店', accountNumber: '00000000', balance: 0}});
     const users = new UserService(prisma);

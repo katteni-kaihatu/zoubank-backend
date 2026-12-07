@@ -1,0 +1,14 @@
+$kind: http-request
+name: 'Reject a number without its branch'
+order: 20000
+method: GET
+url: '{{baseUrl}}/accounts/resolve?recipient=3579246'
+queryParams:
+  recipient: '3579246'
+headers:
+  Cookie: '{{bankCookie}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('recipient status and target',()=>{pm.response.to.have.status(400);const data=pm.response.json();});

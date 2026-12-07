@@ -1,0 +1,12 @@
+$kind: http-request
+name: Bank rejects an invalid identity proof
+order: 6000
+method: POST
+url: '{{bankOrigin}}/api/auth'
+headers:
+  Authorization: Bearer invalid-local-test-token
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('Invalid proof does not create a wallet', () => pm.response.to.have.status(401));

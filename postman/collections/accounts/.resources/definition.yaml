@@ -1,0 +1,7 @@
+$kind: collection
+name: Multiple bank accounts
+variables:
+  baseUrl: http://127.0.0.1:3403
+  fixtureUrl: http://127.0.0.1:53435
+  branchName: AccountsTest
+  mainAuthId: 82d3b871-1b3a-4b4f-9301-a034b7f3e640

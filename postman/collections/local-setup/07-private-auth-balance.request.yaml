@@ -1,0 +1,11 @@
+$kind: http-request
+name: Auth balance requires the signed-in owner
+order: 7000
+method: GET
+url: '{{authOrigin}}/api/apps/zoubank/balance'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('Anonymous caller cannot read an Auth bank balance', () => pm.response.to.have.status(401));
+      pm.test('Balance response cannot be cached', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));

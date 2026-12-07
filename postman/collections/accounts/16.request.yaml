@@ -1,0 +1,16 @@
+$kind: http-request
+name: 'Prevent cross-owner debit'
+order: 16000
+method: POST
+url: '{{baseUrl}}/transaction'
+body:
+  type: json
+  content: |
+    {"senderId":"{{accountId}}","recipientId":"http-other-wallet","amount":"1"}
+headers:
+  Cookie: '{{bankCookie}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('forbidden',()=>pm.response.to.have.status(403));

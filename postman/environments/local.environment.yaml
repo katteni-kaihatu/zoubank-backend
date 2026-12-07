@@ -1,0 +1,8 @@
+name: Local KokoAuth and bank
+values:
+  - key: authOrigin
+    value: 'http://127.0.0.1:53440'
+  - key: bankOrigin
+    value: 'http://127.0.0.1:53450'
+  - key: baseUrl
+    value: 'http://127.0.0.1:53451'

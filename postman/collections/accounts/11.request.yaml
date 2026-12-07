@@ -1,0 +1,16 @@
+$kind: http-request
+name: 'Transfer between owned accounts by address'
+order: 11000
+method: POST
+url: '{{baseUrl}}/transaction'
+body:
+  type: json
+  content: |
+    {"senderId":"http-owner-wallet","recipient":{"branchName":"{{branchName}}","accountNumber":"3579246"},"amount":"12.50","memo":"口座間移動"}
+headers:
+  Cookie: '{{bankCookie}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('transfer committed',()=>pm.response.to.have.status(201));

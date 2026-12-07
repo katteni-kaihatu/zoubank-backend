@@ -5,7 +5,10 @@
   "author": "",
   "private": true,
   "license": "UNLICENSED",
+  "volta": {"node": "24.23.0"},
   "scripts": {
+    "dev:local": "node scripts/dev.mjs",
+    "dev:stop-db": "docker compose -f compose.dev.yml stop",
     "build": "nest build",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "nest start",
@@ -18,7 +21,8 @@
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
-    "test:identity": "node --test test/identity.test.cjs"
+    "test:identity": "node --test test/identity.test.cjs",
+    "test:accounts": "node --test --test-concurrency=1 test/identity.test.cjs test/accounts.test.cjs test/account-migration.test.cjs test/recipient.test.cjs"
   },
   "dependencies": {
     "@nestjs/common": "12.6.3",

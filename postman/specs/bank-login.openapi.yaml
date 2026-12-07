@@ -1,0 +1,68 @@
+openapi: 3.0.3
+info:
+  title: Zoubank login and account linking
+  version: 0.3.0
+  description: Existing bank contracts used by the local KokoAuth integration.
+servers:
+  - url: http://127.0.0.1:53450/api
+paths:
+  /auth:
+    post:
+      operationId: loginWithAuthIdentity
+      summary: Open or resume the wallet belonging to a verified Auth identity
+      security:
+        - authToken: []
+      responses:
+        '201':
+          description: Wallet returned and bank session established
+        '401':
+          description: Invalid identity proof or reconciliation token used for login
+        '409':
+          description: Conflicting account ownership
+  /auth/reconcile:
+    post:
+      operationId: reconcileAuthIdentity
+      summary: Reconcile verified aliases while retaining the original wallet
+      security:
+        - authToken: []
+      responses:
+        '201':
+          description: Reconciliation succeeded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, walletId]
+                properties:
+                  success:
+                    type: boolean
+                    enum: [true]
+                  walletId:
+                    type: string
+                    nullable: true
+        '401':
+          description: Invalid proof or missing reconcile-accounts purpose
+        '409':
+          description: Conflicting wallets cannot be consolidated
+  /user:
+    get:
+      operationId: getCurrentWallet
+      summary: Read the wallet belonging to the current bank session
+      security:
+        - bankSession: []
+      responses:
+        '200':
+          description: Current wallet and transaction history
+        '401':
+          description: Login required
+components:
+  securitySchemes:
+    authToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: EdDSA proof issued by configured KokoAuth with the bank origin as audience.
+    bankSession:
+      type: apiKey
+      in: cookie
+      name: zoubank-session

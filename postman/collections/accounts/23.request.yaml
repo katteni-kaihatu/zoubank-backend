@@ -1,0 +1,14 @@
+$kind: http-request
+name: 'Resolve a legacy Resonite ID'
+order: 23000
+method: GET
+url: '{{baseUrl}}/accounts/resolve?recipient=U-test-receiver'
+queryParams:
+  recipient: 'U-test-receiver'
+headers:
+  Cookie: '{{bankCookie}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('recipient status and target',()=>{pm.response.to.have.status(200);const data=pm.response.json();pm.expect(data.id).eq('http-resonite-wallet');pm.expect(data.matchedBy).eq('resonite');});

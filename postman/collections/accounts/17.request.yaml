@@ -1,0 +1,14 @@
+$kind: http-request
+name: 'Resolve a pasted KokoAuth ID'
+order: 17000
+method: GET
+url: '{{baseUrl}}/accounts/resolve?recipient={{mainAuthId}}'
+queryParams:
+  recipient: '{{mainAuthId}}'
+headers:
+  Cookie: '{{bankCookie}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('recipient status and target',()=>{pm.response.to.have.status(200);const data=pm.response.json();pm.expect(data.id).eq('http-owner-wallet');pm.expect(data.matchedBy).eq('kokoauth');pm.expect(data.isMainAccount).eq(true);});

@@ -1,0 +1,10 @@
+$kind: http-request
+name: Local bank callback reaches the Auth session check
+order: 5000
+method: GET
+url: '{{authOrigin}}/api/claim?link={{bankOrigin}}/login'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('Local bank destination still requires login', () => pm.response.to.have.status(401));

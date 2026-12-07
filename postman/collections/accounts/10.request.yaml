@@ -1,0 +1,15 @@
+$kind: http-request
+name: 'Resolve by branch and number'
+order: 10000
+method: GET
+url: '{{baseUrl}}/accounts/resolve?branchName={{branchName}}&accountNumber=3579246'
+queryParams:
+  branchName: '{{branchName}}'
+  accountNumber: '3579246'
+headers:
+  Cookie: '{{bankCookie}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('recipient resolved with minimal data',()=>{pm.response.to.have.status(200);pm.expect(pm.response.json().id).eq(pm.collectionVariables.get('accountId'));pm.expect(pm.response.json()).not.to.have.property('balance');});

@@ -1,0 +1,16 @@
+$kind: http-request
+name: Transfer using a KokoAuth ID
+order: 25000
+method: POST
+url: '{{baseUrl}}/transaction'
+headers:
+  Cookie: '{{bankCookie}}'
+body:
+  type: json
+  content: |
+    {"senderId":"http-other-wallet","recipientId":"koko_{{mainAuthId}}","amount":"1"}
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('transfer to main account succeeds',()=>pm.response.to.have.status(201));

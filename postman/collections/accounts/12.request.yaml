@@ -1,0 +1,12 @@
+$kind: http-request
+name: 'Verify balance and history'
+order: 12000
+method: GET
+url: '{{baseUrl}}/accounts/{{accountId}}'
+headers:
+  Cookie: '{{bankCookie}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('exact balance and history',()=>{pm.response.to.have.status(200);const a=pm.response.json();pm.expect(a.balance).eq('12.5');pm.expect(a.accountName).eq('目的別の貯金');pm.expect(a.incomingTransfers).to.have.length(1);pm.expect(JSON.stringify(a)).not.to.contain('APITokenHash');});

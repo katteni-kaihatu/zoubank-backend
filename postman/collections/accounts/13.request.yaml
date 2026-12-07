@@ -1,0 +1,11 @@
+$kind: http-request
+name: 'Issue other owner proof'
+order: 13000
+method: GET
+url: '{{fixtureUrl}}/token/other'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('fixture',()=>pm.response.to.have.status(200));
+      pm.collectionVariables.set('token',pm.response.json().token);

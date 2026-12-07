@@ -1,0 +1,13 @@
+localResources:
+  collections:
+    - ../postman/collections/identity
+    - ../postman/collections/reconciliation
+    - ../postman/collections/local-setup
+    - ../postman/collections/accounts
+  environments:
+    - ../postman/environments/local.environment.yaml
+  specs:
+    - ../postman/specs/bank-login.openapi.yaml
+    - ../postman/specs/bank-accounts.openapi.yaml
+workspace:
+  id: ''

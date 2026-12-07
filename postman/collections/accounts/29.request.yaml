@@ -1,0 +1,16 @@
+$kind: http-request
+name: Reject changing an existing account number
+order: 9100
+method: PATCH
+url: '{{baseUrl}}/accounts/{{accountId}}'
+headers:
+  Cookie: '{{bankCookie}}'
+body:
+  type: json
+  content: |
+    {"accountNumber":"2468135","accountName":"拒否される変更"}
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('number change is rejected',()=>{pm.response.to.have.status(400);pm.expect(pm.response.json().message).eq('口座番号は作成後に変更できません');});

@@ -1,5 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
+import { randomInt } from 'node:crypto';
+import { initialAccountName } from './account-fields';
 
 export type AuthIdentity = {
   id: string;
@@ -86,9 +88,8 @@ export async function mergeAuthWallets(
                 authUserId: identity.id,
                 resoniteUserId: identity.resoniteUserId,
                 displayName: identity.displayName,
-                accountNumber: Math.floor(
-                  1000000 + Math.random() * 9000000,
-                ).toString(),
+                accountName: initialAccountName(identity.displayName),
+                accountNumber: randomInt(1000000, 10000000).toString(),
                 branchName: '本店',
                 role: 'USER',
                 balance: 0,
@@ -122,6 +123,11 @@ export async function mergeAuthWallets(
               create: { key: `wallet:${source.id}`, userId: target.id },
               update: { userId: target.id },
             });
+            // Intentional extra accounts are not duplicate wallets. Keep all of them.
+            await tx.user.updateMany({
+              where: { ownerId: source.id },
+              data: { ownerId: target.id },
+            });
             await tx.user.delete({ where: { id: source.id } });
           }
           // An old signed token must not overwrite the canonical identity after a merge.
@@ -152,8 +158,8 @@ export async function mergeAuthWallets(
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2034' &&
-        attempt < 2
+        (error.code === 'P2034' || error.code === 'P2002') &&
+        attempt < 4
       )
         continue;
       throw error;

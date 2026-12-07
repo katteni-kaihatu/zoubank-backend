@@ -1,115 +1,140 @@
 import {
+  BadRequestException,
+  Body,
   Controller,
+  ForbiddenException,
+  Headers,
+  HttpException,
   Post,
   Session,
-  Headers,
-  Body,
-  HttpException,
-  Logger,
+  NotFoundException,
 } from '@nestjs/common';
 import { UserService } from '../user/user.service';
 import { SessionData } from 'express-session';
 import { Prisma } from '@prisma/client';
 import { TransactionService } from './transaction.service';
-import * as crypto from 'node:crypto';
+import { createHash } from 'node:crypto';
 
 @Controller('transaction')
 export class TransactionController {
-  logger = new Logger(this.constructor.name);
-
   constructor(
     private readonly userService: UserService,
     private readonly transactionService: TransactionService,
   ) {}
-
   @Post('/')
   async createTransaction(
     @Session() session: SessionData,
     @Headers('Authorization') authHeader: string,
-    @Body() data: any,
+    @Body() data: Record<string, unknown>,
   ) {
-    // TODO: サービスに移動するべき
-    // セッションを持っているか、APIトークンを持っているかを確認
-    const APIToken = authHeader?.split('Bearer ')[1];
-    if (!APIToken && !session.user?.id) {
-      this.logger.error('API Token or Session is required');
-      throw new HttpException('Unauthorized', 401);
-    }
+    const token = authHeader?.split('Bearer ')[1];
     const sessionUser = session.user?.id
       ? await this.userService.getUserById(session.user.id)
       : null;
-
-    const apiTokenHash = !APIToken
-      ? ''
-      : crypto.createHash('sha256').update(APIToken).digest('hex');
-    const apiUser = !APIToken
-      ? null
-      : await this.userService.findUserByAPITokenHash(apiTokenHash);
-
-    // どちらかのユーザーが存在しない場合はエラー
-    if (!sessionUser && !apiUser) {
-      this.logger.error('User not found');
-      throw new HttpException('Unauthorized', 401);
+    const apiUser = token
+      ? await this.userService.findUserByAPITokenHash(
+          createHash('sha256').update(token).digest('hex'),
+        )
+      : null;
+    const actor = sessionUser ?? apiUser;
+    if (!actor) throw new HttpException('Unauthorized', 401);
+    if (!data || typeof data !== 'object' || Array.isArray(data))
+      throw new BadRequestException('Invalid transfer');
+    const senderId = data.senderId ?? apiUser?.id ?? sessionUser?.id;
+    if (typeof senderId !== 'string' || !senderId)
+      throw new BadRequestException('Sender is required');
+    if (typeof data.amount !== 'string' && typeof data.amount !== 'number')
+      throw new BadRequestException('Invalid amount');
+    let amount: Prisma.Decimal;
+    try {
+      if (
+        typeof data.amount === 'string' &&
+        !/^\d+(?:\.\d+)?$/.test(data.amount)
+      )
+        throw new Error('Invalid amount');
+      amount = new Prisma.Decimal(data.amount);
+      if (
+        !amount.isFinite() ||
+        !amount.greaterThan(0) ||
+        !/^\d{1,35}(?:\.\d{1,30})?$/.test(amount.toFixed())
+      )
+        throw new Error('Invalid amount');
+    } catch {
+      throw new BadRequestException('金額は0より大きい数値にしてください');
     }
-
-    const user = sessionUser || apiUser;
-
-    const fromUserId = data.senderId ?? apiUser?.id;
-    const toUserId = data.recipientId;
-    const amount = new Prisma.Decimal(data.amount);
-
-    if (!fromUserId || !toUserId || !amount) {
-      throw new HttpException('Bad Request', 400);
+    if (data.memo !== undefined && typeof data.memo !== 'string')
+      throw new BadRequestException('Invalid memo');
+    if (
+      data.customData !== undefined &&
+      (!data.customData ||
+        typeof data.customData !== 'object' ||
+        Array.isArray(data.customData))
+    )
+      throw new BadRequestException('Invalid customData');
+    const ownerId = sessionUser
+      ? await this.userService.ownerFor(sessionUser.id)
+      : actor.id;
+    const source = await this.userService.getUserByUnknownId(senderId);
+    if (!source) throw new HttpException('Sender not found', 404);
+    if (
+      actor.role !== 'ADMIN' &&
+      source.id !== ownerId &&
+      !(sessionUser && source.ownerId === ownerId)
+    )
+      throw new ForbiddenException('Sender account is not owned');
+    const hasId = data.recipientId !== undefined;
+    const hasAddress = data.recipient !== undefined;
+    if (hasId === hasAddress)
+      throw new BadRequestException('Specify one recipient');
+    let destination:
+      | Awaited<ReturnType<UserService['getUserById']>>
+      | Awaited<ReturnType<UserService['resolveAccount']>>;
+    if (hasAddress) {
+      if (
+        !data.recipient ||
+        typeof data.recipient !== 'object' ||
+        Array.isArray(data.recipient) ||
+        'id' in data.recipient
+      )
+        throw new BadRequestException('Invalid recipient address');
+      destination = await this.userService.resolveAccount(
+        data.recipient as Record<string, unknown>,
+      );
+    } else {
+      if (
+        typeof data.recipientId !== 'string' ||
+        !data.recipientId ||
+        data.recipientId.length > 128
+      )
+        throw new BadRequestException('Invalid recipient');
+      try {
+        destination = await this.userService.resolveAccount({
+          id: data.recipientId,
+        });
+      } catch (error) {
+        // Preserve automatic opening only for the legacy direct Resonite API.
+        if (
+          !(error instanceof NotFoundException) ||
+          !data.recipientId.startsWith('U-')
+        )
+          throw error;
+        destination = await this.userService.createUser({
+          resoniteUserId: data.recipientId,
+        });
+      }
     }
-
-    // マイナスの金額は送金できない
-    if (amount.lessThan(new Prisma.Decimal(0))) {
-      throw new HttpException('Bad Request', 400);
-    }
-
-    // ADMINユーザー以外は自分のアカウントからの送金のみ可能
-    // User取得
-    const fromUser = await this.userService.getUserByUnknownId(fromUserId);
-    let toUser = await this.userService.getUserByUnknownId(toUserId);
-
-    // 送金元と送金先が同じユーザーの場合はエラー
-    if (!fromUser) throw new HttpException('Sender not found', 404);
-    if (user.role !== 'ADMIN' && user.id !== fromUser.id)
-      throw new HttpException('Bad Request', 400);
-    if (fromUser.id === toUser?.id) {
-      throw new HttpException('Bad Request', 400);
-    }
-
-    // もしtoUserがいなかったら、作成する
-    if (!toUser) {
-      if (typeof toUserId !== 'string' || !toUserId.startsWith('U-'))
-        throw new HttpException('Recipient not found', 404);
-      this.logger.log('User not found, creating new user');
-      toUser = await this.userService.createUser({
-        resoniteUserId: toUserId,
-      });
-    }
-
-    // 送金元の残高が足りない場合はエラー
-    if (fromUser.role === 'USER' && fromUser.balance.lessThan(amount)) {
-      throw new HttpException('Not Enough Balance', 400);
-    }
-
-    const externalData = {
-      memo: data.memo ?? '',
-      customData: data.customData ?? {},
-    };
-
-    const result = await this.transactionService.createTransaction(
-      fromUser,
-      toUser,
+    if (source.id === destination.id)
+      throw new BadRequestException('同じ口座には送金できません');
+    await this.transactionService.createTransaction(
+      source,
+      { id: destination.id, role: 'USER' },
       amount,
-      externalData,
+      {
+        memo: data.memo ?? '',
+        customData: data.customData ?? {},
+      } as Prisma.InputJsonValue,
+      { id: ownerId, role: actor.role, allowOwnedAccounts: !!sessionUser },
     );
-    if (!result) {
-      throw new HttpException('Failed to create transaction', 500);
-    }
-
     return { message: 'Transaction completed' };
   }
 }

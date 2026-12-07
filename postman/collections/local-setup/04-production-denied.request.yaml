@@ -1,0 +1,10 @@
+$kind: http-request
+name: Local Auth denies production token destinations
+order: 4000
+method: GET
+url: '{{authOrigin}}/api/claim?link=https%3A%2F%2Fzoubank.resonite.love%2Flogin'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('Production bank is denied in local mode', () => pm.response.to.have.status(403));

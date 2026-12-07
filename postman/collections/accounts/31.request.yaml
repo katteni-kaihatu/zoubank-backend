@@ -1,0 +1,12 @@
+$kind: http-request
+name: Verify rejected changes leave the account intact
+order: 9300
+method: GET
+url: '{{baseUrl}}/accounts/{{accountId}}'
+headers:
+  Cookie: '{{bankCookie}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('branch, number and name remain unchanged',()=>{pm.response.to.have.status(200);const data=pm.response.json();pm.expect(data.accountNumber).eq('3579246');pm.expect(data.branchName).eq(pm.collectionVariables.get('branchName'));pm.expect(data.accountName).eq('目的別の貯金');});

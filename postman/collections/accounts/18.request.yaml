@@ -1,0 +1,14 @@
+$kind: http-request
+name: 'Resolve a pasted branch and number'
+order: 18000
+method: GET
+url: '{{baseUrl}}/accounts/resolve?recipient=AccountsTest / 3579246'
+queryParams:
+  recipient: 'AccountsTest / 3579246'
+headers:
+  Cookie: '{{bankCookie}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('recipient status and target',()=>{pm.response.to.have.status(200);const data=pm.response.json();pm.expect(data.id).eq(pm.collectionVariables.get('accountId'));pm.expect(data.accountName).eq('目的別の貯金');});

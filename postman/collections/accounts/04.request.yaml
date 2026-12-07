@@ -1,0 +1,18 @@
+$kind: http-request
+name: 'Create additional account'
+order: 4000
+method: POST
+url: '{{baseUrl}}/accounts'
+body:
+  type: json
+  content: |
+    {"accountName":"貯金口座","branchName":"{{branchName}}","accountNumber":"3579246"}
+headers:
+  Cookie: '{{bankCookie}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('created empty owned account',()=>{pm.response.to.have.status(201);pm.expect(Number(pm.response.json().balance)).eq(0);pm.expect(pm.response.json().ownerId).eq('http-owner-wallet');});
+      pm.collectionVariables.set('accountId',pm.response.json().id);
+      pm.collectionVariables.set('stableLink','https://zoubank.resonite.love/send?account='+pm.response.json().id);

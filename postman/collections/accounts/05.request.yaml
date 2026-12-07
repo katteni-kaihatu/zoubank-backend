@@ -1,0 +1,12 @@
+$kind: http-request
+name: 'List owned accounts only'
+order: 5000
+method: GET
+url: '{{baseUrl}}/accounts'
+headers:
+  Cookie: '{{bankCookie}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('two owned accounts',()=>{pm.response.to.have.status(200);pm.expect(pm.response.json()).to.have.length(2);pm.expect(pm.response.json().some(a=>a.id==='http-other-wallet')).eq(false);});

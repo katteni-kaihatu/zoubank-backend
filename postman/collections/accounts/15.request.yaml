@@ -1,0 +1,16 @@
+$kind: http-request
+name: 'Prevent cross-owner edit'
+order: 15000
+method: PATCH
+url: '{{baseUrl}}/accounts/{{accountId}}'
+body:
+  type: json
+  content: |
+    {"accountName":"不正変更"}
+headers:
+  Cookie: '{{bankCookie}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('not owned',()=>pm.response.to.have.status(404));

@@ -1,0 +1,12 @@
+$kind: http-request
+name: Check debit after Auth ID transfer
+order: 26000
+method: GET
+url: '{{baseUrl}}/accounts/http-other-wallet'
+headers:
+  Cookie: '{{bankCookie}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('one point debited',()=>{pm.response.to.have.status(200);pm.expect(pm.response.json().balance).eq('9');});

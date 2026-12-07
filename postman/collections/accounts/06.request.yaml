@@ -1,0 +1,16 @@
+$kind: http-request
+name: 'Reject duplicate address'
+order: 6000
+method: POST
+url: '{{baseUrl}}/accounts'
+body:
+  type: json
+  content: |
+    {"accountName":"重複","branchName":"{{branchName}}","accountNumber":"3579246"}
+headers:
+  Cookie: '{{bankCookie}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('duplicate rejected',()=>pm.response.to.have.status(409));

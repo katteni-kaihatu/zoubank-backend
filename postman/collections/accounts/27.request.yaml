@@ -1,0 +1,14 @@
+$kind: http-request
+name: Resolve a prefixed KokoAuth ID
+order: 27000
+method: GET
+url: '{{baseUrl}}/accounts/resolve?recipient=koko_{{mainAuthId}}'
+queryParams:
+  recipient: 'koko_{{mainAuthId}}'
+headers:
+  Cookie: '{{bankCookie}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('prefixed ID resolves the same main wallet',()=>{pm.response.to.have.status(200);const data=pm.response.json();pm.expect(data.id).eq('http-owner-wallet');pm.expect(data.matchedBy).eq('kokoauth');pm.expect(data.isMainAccount).eq(true);});
