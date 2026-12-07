@@ -93,9 +93,13 @@ test('real bank HTTP and worker recover one paid game without duplicate money', 
     await wait(300);
     assert.equal((await command({ action: 'sync', id: pending.id, frame: 60, inputs })).sequence, 1);
     await wait(1100);
-    await stop(worker); await startWorker();
+    await stop(worker);
+    // Pre-mode records must still resume as NORMAL.
+    await sql.query(`UPDATE bubble_game_session SET data=data-'gameMode' WHERE id=$1`, [pending.id]);
+    await startWorker();
     const restored = await command({ action: 'resume', id: pending.id });
     assert.equal(restored.phase, 'playing');
+    assert.equal(restored.gameMode, 'normal');
     assert.equal(restored.sequence, 1);
     assert.equal(restored.frame, 60);
     assert.equal(restored.replay.seed, playing.replay.seed);
@@ -129,6 +133,24 @@ test('real bank HTTP and worker recover one paid game without duplicate money', 
     const refunded = await command({ action: 'poll', id: abandoned.id });
     assert.equal(refunded.phase, 'refunded');
     assert.equal(Number((await db.user.findUniqueOrThrow({ where: { id: owner.id } })).balance), 2900);
+    for (const gameMode of ['square', 'yen', 'sweets']) {
+      const entry = await command({ action: 'create', authId: 'worker-fixture', stake: 100, gameMode });
+      assert.equal(entry.gameMode, gameMode);
+      const entryPayment = await db.gamePayment.findFirstOrThrow({ where: { reference: entry.id } });
+      await service.approve(entryPayment.id, owner.id, {});
+      const begun = await command({ action: 'resume', id: entry.id });
+      assert.equal(begun.gameMode, gameMode);
+      await wait(300);
+      await command({ action: 'sync', id: entry.id, frame: 60, inputs });
+      await stop(worker); await startWorker();
+      const replayed = await command({ action: 'resume', id: entry.id });
+      assert.equal(replayed.gameMode, gameMode);
+      assert.equal(replayed.frame, 60);
+      assert.equal(replayed.replay.seed, begun.replay.seed);
+      const finished = await command({ action: 'finish', id: entry.id, frame: 60, inputs: [...inputs, { frame: 60, sequence: 2, operation: 'surrender', x: 225 }] });
+      assert.equal(finished.phase, 'settled');
+    }
+    assert.equal(Number((await db.user.findUniqueOrThrow({ where: { id: owner.id } })).balance), 2600);
   } finally {
     await stop(worker); await stop(bank); await sql.end(); await db.$disconnect();
   }
