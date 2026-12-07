@@ -1,0 +1,10 @@
+$kind: http-request
+name: Both identities read the same wallet
+order: 8000
+method: GET
+url: '{{baseUrl}}/user/auth/http-shared-grid'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('alias lookup succeeds',()=>pm.response.to.have.status(200)); pm.test('alias resolves original wallet',()=>pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('originalWallet')));

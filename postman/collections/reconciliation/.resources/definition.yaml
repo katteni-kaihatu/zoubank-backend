@@ -1,0 +1,5 @@
+$kind: collection
+name: Shared account reconciliation
+variables:
+  baseUrl: http://127.0.0.1:3403
+  fixtureUrl: http://127.0.0.1:53435

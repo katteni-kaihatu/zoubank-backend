@@ -1,0 +1,10 @@
+$kind: http-request
+name: Grid identity token
+order: 4000
+method: GET
+url: '{{fixtureUrl}}/token?kind=grid'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.collectionVariables.set('token',pm.response.json().token);

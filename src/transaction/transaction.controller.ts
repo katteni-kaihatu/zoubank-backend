@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { UserService } from '../user/user.service';
 import { SessionData } from 'express-session';
-import { Prisma, User } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { TransactionService } from './transaction.service';
 import * as crypto from 'node:crypto';
 
@@ -35,7 +35,9 @@ export class TransactionController {
       this.logger.error('API Token or Session is required');
       throw new HttpException('Unauthorized', 401);
     }
-    const sessionUser: User = session.user;
+    const sessionUser = session.user?.id
+      ? await this.userService.getUserById(session.user.id)
+      : null;
 
     const apiTokenHash = !APIToken
       ? ''
@@ -66,16 +68,14 @@ export class TransactionController {
     }
 
     // ADMINユーザー以外は自分のアカウントからの送金のみ可能
-    if (user.role !== 'ADMIN' && user.id !== fromUserId) {
-      throw new HttpException('Bad Request', 400);
-    }
-
     // User取得
     const fromUser = await this.userService.getUserByUnknownId(fromUserId);
     let toUser = await this.userService.getUserByUnknownId(toUserId);
 
     // 送金元と送金先が同じユーザーの場合はエラー
     if (!fromUser) throw new HttpException('Sender not found', 404);
+    if (user.role !== 'ADMIN' && user.id !== fromUser.id)
+      throw new HttpException('Bad Request', 400);
     if (fromUser.id === toUser?.id) {
       throw new HttpException('Bad Request', 400);
     }

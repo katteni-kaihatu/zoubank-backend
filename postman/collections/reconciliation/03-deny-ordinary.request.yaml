@@ -1,0 +1,12 @@
+$kind: http-request
+name: Reject ordinary token for reconciliation
+order: 3000
+method: POST
+url: '{{baseUrl}}/auth/reconcile'
+headers:
+  Authorization: 'Bearer {{token}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('ordinary token is rejected',()=>pm.response.to.have.status(401));

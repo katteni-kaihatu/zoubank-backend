@@ -1,0 +1,12 @@
+$kind: http-request
+name: Resolve duplicate to original wallet
+order: 7000
+method: POST
+url: '{{baseUrl}}/auth/reconcile'
+headers:
+  Authorization: 'Bearer {{token}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('verified reconciliation succeeds',()=>pm.expect(pm.response.code).to.eql(201)); pm.test('original wallet retained',()=>pm.expect(pm.response.json().walletId).to.eql(pm.collectionVariables.get('originalWallet')));

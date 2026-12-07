@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { User } from '@prisma/client';
+import { mergeAuthWallets } from './account-merge';
 
 import * as crypto from 'node:crypto';
 import * as process from 'node:process';
@@ -56,8 +57,13 @@ export class UserService {
   }
 
   async getUserById(id: User['resoniteUserId']) {
+    const alias = id
+      ? await this.prismaService.userAlias.findUnique({
+          where: { key: `wallet:${id}` },
+        })
+      : null;
     const user = await this.prismaService.user.findUnique({
-      where: { id: id ?? '' },
+      where: { id: alias?.userId ?? id ?? '' },
       include: {
         incomingTransfers: {
           include: {
@@ -110,8 +116,11 @@ export class UserService {
   }
 
   async getUserByAuthId(authUserId: string) {
+    const alias = await this.prismaService.userAlias.findUnique({
+      where: { key: `auth:${authUserId}` },
+    });
     const user = await this.prismaService.user.findUnique({
-      where: { authUserId },
+      where: alias ? { id: alias.userId } : { authUserId },
     });
     return user ? exclude(user, ['APITokenHash']) : null;
   }
@@ -120,45 +129,28 @@ export class UserService {
     authUserId: string,
     resoniteUserId: string | null,
     displayName: string | null,
+    aliases: string[] = [],
   ) {
-    return this.prismaService.$transaction(async (tx) => {
-      const account = await tx.user.findUnique({ where: { authUserId } });
-      const legacy = resoniteUserId
-        ? await tx.user.findUnique({ where: { resoniteUserId } })
-        : null;
-      if (
-        (account && legacy && account.id !== legacy.id) ||
-        (legacy?.authUserId && legacy.authUserId !== authUserId)
-      ) {
-        throw new ConflictException(
-          'This wallet is already linked to another Auth account',
-        );
-      }
-      const existing = account ?? legacy;
-      const user = existing
-        ? await tx.user.update({
-            where: { id: existing.id },
-            data: {
-              authUserId,
-              displayName: displayName ?? existing.displayName,
-              ...(resoniteUserId ? { resoniteUserId } : {}),
-            },
-          })
-        : await tx.user.create({
-            data: {
-              authUserId,
-              resoniteUserId,
-              displayName,
-              accountNumber: Math.floor(
-                1000000 + Math.random() * 9000000,
-              ).toString(),
-              branchName: '本店',
-              role: 'USER',
-              balance: 0,
-            },
-          });
-      return exclude(user, ['APITokenHash']);
-    });
+    const user = await mergeAuthWallets(
+      this.prismaService,
+      { id: authUserId, aliases, resoniteUserId, displayName },
+      true,
+    );
+    return exclude(user!, ['APITokenHash']);
+  }
+
+  async reconcileAuthIdentity(
+    authUserId: string,
+    aliases: string[],
+    resoniteUserId: string | null,
+    displayName: string | null,
+  ) {
+    const user = await mergeAuthWallets(
+      this.prismaService,
+      { id: authUserId, aliases, resoniteUserId, displayName },
+      false,
+    );
+    return user ? exclude(user, ['APITokenHash']) : null;
   }
 
   async getUserByUnknownId(id: string) {
@@ -214,8 +206,10 @@ export class UserService {
   }
 
   async updateUser(id: User['resoniteUserId'], data: Partial<User>) {
+    const current = await this.getUserById(id);
+    if (!current) throw new ConflictException('Wallet not found');
     const user = await this.prismaService.user.update({
-      where: { id: id },
+      where: { id: current.id },
       data: data,
     });
     return exclude(user, ['APITokenHash']);

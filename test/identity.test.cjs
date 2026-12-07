@@ -8,8 +8,10 @@ const {AuthController} = require('../dist/auth/auth.controller');
 test('Auth account ownership with PostgreSQL', async t => {
     assert.match(process.env.DATABASE_URL ?? '', /\/bank_test(?:\?|$)/, 'Use only the isolated bank_test database');
     const prisma = new PrismaService();
+    await prisma.userAlias.deleteMany();
     await prisma.transaction.deleteMany();
     await prisma.user.deleteMany();
+    await prisma.user.create({data: {id: 'ADMIN', resoniteUserId: 'ADMIN', role: 'ADMIN', branchName: '本店', accountNumber: '00000000', balance: 0}});
     const users = new UserService(prisma);
     try {
         await t.test('preserves an existing wallet, balance and transaction references', async () => {
@@ -47,6 +49,32 @@ test('Auth account ownership with PostgreSQL', async t => {
             assert.equal(user.resoniteUserId, null);
             payload = {resoniteUserId: 'U-missing-owner'};
             await assert.rejects(controller.login(request), {status: 401});
+        });
+        await t.test('removes only the zero wallet and preserves balances, history and old IDs', async () => {
+            const original = await users.upsertUserByAuthIdentity('auth-shared-old', 'U-shared', 'Old');
+            await prisma.user.update({where: {id: original.id}, data: {balance: '987.5'}});
+            const duplicate = await users.upsertUserByAuthIdentity('auth-shared-grid', null, 'Grid');
+            const tx = await prisma.transaction.create({data: {senderUserId: duplicate.id, recipientUserId: original.id, amount: '0', externalData: {memo: 'retained'}}});
+            const merged = await users.reconcileAuthIdentity('auth-shared-old', ['auth-shared-grid'], 'U-shared', 'Shared');
+            assert.equal(merged.id, original.id);
+            assert.equal(merged.balance.toString(), '987.5');
+            assert.equal(merged.accountNumber, original.accountNumber);
+            assert.equal(await prisma.user.findUnique({where: {id: duplicate.id}}), null);
+            assert.equal((await users.getUserById(duplicate.id)).id, original.id);
+            assert.equal((await users.getUserByAuthId('auth-shared-grid')).id, original.id);
+            const transaction = await prisma.transaction.findUniqueOrThrow({where: {id: tx.id}});
+            assert.equal(transaction.senderUserId, original.id);
+            assert.equal(transaction.recipientUserId, original.id);
+            assert.equal((await users.upsertUserByAuthIdentity('auth-shared-grid', null, null)).id, original.id);
+            assert.equal((await users.getUserById(original.id)).authUserId, 'auth-shared-old');
+        });
+        await t.test('refuses to delete either wallet when both balances are nonzero', async () => {
+            const a = await users.upsertUserByAuthIdentity('auth-two-a', null, 'A');
+            const b = await users.upsertUserByAuthIdentity('auth-two-b', null, 'B');
+            await prisma.user.updateMany({where: {id: {in: [a.id,b.id]}}, data: {balance: '10'}});
+            await assert.rejects(users.reconcileAuthIdentity('auth-two-a', ['auth-two-b'], null, 'Both'), {status: 409});
+            assert.equal(await prisma.user.count({where: {id: {in: [a.id,b.id]}}}), 2);
+            assert.equal((await users.getUserById(a.id)).balance.toString(), '10');
         });
     } finally {
         await prisma.$disconnect();

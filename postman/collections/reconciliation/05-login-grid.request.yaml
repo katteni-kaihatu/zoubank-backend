@@ -1,0 +1,12 @@
+$kind: http-request
+name: Accidental empty wallet
+order: 5000
+method: POST
+url: '{{baseUrl}}/auth'
+headers:
+  Authorization: 'Bearer {{token}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('grid login succeeds',()=>pm.expect(pm.response.code).to.eql(201)); pm.test('duplicate starts empty',()=>pm.expect(Number(pm.response.json().balance)).to.eql(0));

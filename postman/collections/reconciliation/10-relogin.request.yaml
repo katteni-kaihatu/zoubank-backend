@@ -1,0 +1,12 @@
+$kind: http-request
+name: Old token cannot recreate a duplicate
+order: 10000
+method: POST
+url: '{{baseUrl}}/auth'
+headers:
+  Authorization: 'Bearer {{token}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('old token resolves original wallet',()=>pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('originalWallet'))); pm.test('canonical owner remains original',()=>pm.expect(pm.response.json().authUserId).to.eql('http-shared-old'));

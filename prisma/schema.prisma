@@ -35,8 +35,16 @@ model User {
 
   incomingTransfers Transaction[] @relation("IncomingTransfers")
   outgoingTransfers Transaction[] @relation("OutgoingTransfers")
+  aliases UserAlias[]
 
   @@index([resoniteUserId])
+}
+
+model UserAlias {
+  key String @id
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
 }
 
 model Transaction {

@@ -1,0 +1,12 @@
+$kind: http-request
+name: Original wallet
+order: 2000
+method: POST
+url: '{{baseUrl}}/auth'
+headers:
+  Authorization: 'Bearer {{token}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('old login succeeds',()=>pm.expect(pm.response.code).to.eql(201)); pm.collectionVariables.set('originalWallet',pm.response.json().id);

@@ -1,0 +1,10 @@
+$kind: http-request
+name: Original identity token
+order: 1000
+method: GET
+url: '{{fixtureUrl}}/token?kind=old'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.collectionVariables.set('token', pm.response.json().token);
