@@ -1,0 +1,13 @@
+$kind: http-request
+name: Repeat cancellation
+order: 5000
+method: POST
+url: '{{baseUrl}}/game-payments/{{paymentId}}/cancel'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Cancellation is idempotent', () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json().status).to.eql('CANCELLED');
+      });

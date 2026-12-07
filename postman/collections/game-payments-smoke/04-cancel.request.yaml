@@ -1,0 +1,14 @@
+$kind: http-request
+name: Cancel unpaid intent
+order: 4000
+method: POST
+url: '{{baseUrl}}/game-payments/{{paymentId}}/cancel'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Cancellation is terminal and moves no money', () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json().status).to.eql('CANCELLED');
+        pm.expect(pm.response.json().payout).to.eql(null);
+      });

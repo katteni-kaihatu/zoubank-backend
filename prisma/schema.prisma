@@ -41,6 +41,8 @@ model User {
   incomingTransfers Transaction[] @relation("IncomingTransfers")
   outgoingTransfers Transaction[] @relation("OutgoingTransfers")
   aliases UserAlias[]
+  gameApplications GameApplication[]
+  gamePayments GamePayment[]
 
   @@index([resoniteUserId])
   @@index([ownerId])
@@ -68,4 +70,38 @@ model Transaction {
 
   @@index([senderUserId])
   @@index([recipientUserId])
+}
+
+model GameApplication {
+  id String @id @default(cuid())
+  name String
+  apiKeyHash String @unique
+  walletId String
+  wallet User @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  returnUrl String
+  enabled Boolean @default(true)
+  maxStake Int @default(10000)
+  maxReward Int @default(100000)
+  createdAt DateTime @default(now())
+  payments GamePayment[]
+}
+
+model GamePayment {
+  id String @id @default(uuid())
+  applicationId String
+  application GameApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  reference String
+  payerAuthId String
+  payerId String?
+  payer User? @relation(fields: [payerId], references: [id], onDelete: Restrict)
+  stake Int
+  rewardLimit Int
+  status String @default("PENDING")
+  payout Int?
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  updatedAt DateTime @updatedAt
+
+  @@unique([applicationId, reference])
+  @@index([payerAuthId, createdAt])
 }

@@ -1,0 +1,10 @@
+$kind: http-request
+name: Reject starting before approval
+order: 3000
+method: POST
+url: '{{baseUrl}}/game-payments/{{paymentId}}/start'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Unpaid intent cannot start', () => pm.response.to.have.status(409));

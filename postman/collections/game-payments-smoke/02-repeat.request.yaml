@@ -1,0 +1,18 @@
+$kind: http-request
+name: Recover same immutable intent
+order: 2000
+method: POST
+url: '{{baseUrl}}/game-payments'
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: '{"reference":"{{reference}}","payerAuthId":"{{payerAuthId}}","stake":100,"rewardLimit":510}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Repeated creation returns same ID', () => {
+        pm.response.to.have.status(201);
+        pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('paymentId'));
+      });

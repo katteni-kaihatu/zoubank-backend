@@ -1,0 +1,14 @@
+$kind: collection
+name: Game payment contract smoke
+description: Real local bank HTTP checks. Supply an isolated application key and payerAuthId through a private environment.
+auth:
+  type: bearer
+  credentials:
+    token: '{{bearerToken}}'
+scripts:
+  - type: http:afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('No application key in responses', () => {
+        pm.expect(pm.response.text()).not.to.include(pm.environment.get('bearerToken'));
+      });

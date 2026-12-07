@@ -1,0 +1,175 @@
+openapi: 3.0.3
+info:
+  title: Zoubank game payments
+  version: 1.0.0
+  description: |
+    A server API key belongs to one registered game application and one BOT wallet.
+    A logged-in bank user explicitly approves each fee. Login alone never debits a wallet.
+    (applicationId, reference) identifies one immutable payment. All transitions lock the
+    payment and wallet rows; duplicate calls return the committed result, conflicting
+    duplicates return 409. Settlement may issue no more than the approved rewardLimit.
+    The payout always goes to the same wallet that paid the fee. Refund and settlement
+    are mutually exclusive. The game server must confirm payment server-to-server.
+servers:
+  - url: http://127.0.0.1:53451
+paths:
+  /game-payments:
+    post:
+      operationId: createGamePayment
+      summary: Create or retrieve an immutable game payment
+      security: [{ gameApiKey: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reference, payerAuthId, stake, rewardLimit]
+              properties:
+                reference: { type: string, format: uuid }
+                payerAuthId: { type: string, minLength: 1, maxLength: 128 }
+                stake: { type: integer, minimum: 1, maximum: 10000 }
+                rewardLimit: { type: integer, minimum: 1, maximum: 100000 }
+      responses:
+        '201': { $ref: '#/components/responses/Payment' }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /game-payments/application:
+    get:
+      operationId: getGameApplication
+      summary: Verify the server key and inspect its application limits
+      security: [{ gameApiKey: [] }]
+      responses:
+        '200':
+          description: Registered application, without the secret key
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, name, walletId, maxStake, maxReward]
+                properties:
+                  id: { type: string }
+                  name: { type: string }
+                  walletId: { type: string }
+                  maxStake: { type: integer }
+                  maxReward: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /game-payments/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: getGamePayment
+      summary: Read own payment as its application or intended bank owner
+      security: [{ gameApiKey: [] }, { bankSession: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Payment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Missing' }
+  /game-payments/{id}/approve:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: approveGamePayment
+      summary: Debit exactly one fee after explicit approval by its bank owner
+      description: Requires the configured bank Origin header, a bank session, and an owned source wallet.
+      security: [{ bankSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                accountId: { type: string, minLength: 1, maxLength: 128 }
+      responses:
+        '200': { $ref: '#/components/responses/Payment' }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: Origin check failed }
+        '404': { $ref: '#/components/responses/Missing' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /game-payments/{id}/start:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: startPaidGame
+      summary: Claim an approved payment before starting its game
+      security: [{ gameApiKey: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Payment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Missing' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /game-payments/{id}/settle:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: settlePaidGame
+      summary: Issue one bounded reward from the application BOT wallet
+      security: [{ gameApiKey: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [amount]
+              properties:
+                amount: { type: integer, minimum: 0, maximum: 100000 }
+      responses:
+        '200': { $ref: '#/components/responses/Payment' }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Missing' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /game-payments/{id}/cancel:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: cancelUnpaidGame
+      summary: Atomically cancel an unpaid intent, or return its current paid state
+      security: [{ gameApiKey: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Payment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Missing' }
+  /game-payments/{id}/refund:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: refundFailedGame
+      summary: Return the exact fee after a server-side failure, once
+      security: [{ gameApiKey: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Payment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Missing' }
+        '409': { $ref: '#/components/responses/Conflict' }
+components:
+  securitySchemes:
+    gameApiKey: { type: http, scheme: bearer, description: Server-only game application API key }
+    bankSession: { type: apiKey, in: cookie, name: zoubank-session }
+  parameters:
+    Id: { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+  schemas:
+    Payment:
+      type: object
+      required: [id, reference, applicationName, stake, rewardLimit, status, payout, expiresAt, returnUrl]
+      properties:
+        id: { type: string, format: uuid }
+        reference: { type: string, format: uuid }
+        applicationName: { type: string }
+        stake: { type: integer }
+        rewardLimit: { type: integer }
+        status: { type: string, enum: [PENDING, PAID, STARTED, SETTLED, REFUNDED, CANCELLED] }
+        payout: { type: integer, nullable: true }
+        expiresAt: { type: string, format: date-time }
+        returnUrl: { type: string, format: uri }
+  responses:
+    Payment:
+      description: Payment state; duplicate successful operations return this same state
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Payment' }
+    Invalid: { description: Invalid body or insufficient balance }
+    Unauthorized: { description: Missing or invalid authentication }
+    Missing: { description: Payment not found or not owned }
+    Conflict: { description: 'Conflicting immutable values, expired approval, or terminal state' }

@@ -1,0 +1,14 @@
+$kind: http-request
+name: Reject invalid application key
+order: 6000
+method: GET
+url: '{{baseUrl}}/game-payments/application'
+auth:
+  type: bearer
+  credentials:
+    token: invalid
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Invalid key rejected', () => pm.response.to.have.status(401));

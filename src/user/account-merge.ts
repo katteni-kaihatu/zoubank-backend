@@ -118,6 +118,10 @@ export async function mergeAuthWallets(
               where: { userId: source.id },
               data: { userId: target.id },
             });
+            await tx.gamePayment.updateMany({
+              where: { payerId: source.id },
+              data: { payerId: target.id },
+            });
             await tx.userAlias.upsert({
               where: { key: `wallet:${source.id}` },
               create: { key: `wallet:${source.id}`, userId: target.id },

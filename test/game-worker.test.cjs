@@ -1,0 +1,128 @@
+// Run against isolated bank_games_test and bubble_test databases only.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn, spawnSync } = require('node:child_process');
+const { mkdir, writeFile } = require('node:fs/promises');
+const { randomBytes, createHash } = require('node:crypto');
+const { createRequire } = require('node:module');
+const path = require('node:path');
+const { PrismaService } = require('../dist/prisma/prisma.service');
+const { UserService } = require('../dist/user/user.service');
+const { GamePaymentService } = require('../dist/game/game-payment.service');
+
+test('real bank HTTP and worker recover one paid game without duplicate money', { timeout: 90000 }, async () => {
+  assert.match(process.env.DATABASE_URL ?? '', /\/bank_games_test(?:\?|$)/);
+  const root = process.env.BUBBLE_TEST_MISSKEY_ROOT;
+  assert.ok(root, 'Set BUBBLE_TEST_MISSKEY_ROOT to the Misskey checkout');
+  const requireMisskey = createRequire(path.join(root, 'packages/backend/package.json'));
+  const { Pool } = requireMisskey('pg');
+  const sql = new Pool({ host: '127.0.0.1', port: 55436, database: 'bubble_test', user: 'postgres', password: 'bubble-local-only' });
+  const db = new PrismaService();
+  const users = new UserService(db);
+  const service = new GamePaymentService(db, users);
+  const key = randomBytes(48).toString('base64url');
+  const secret = randomBytes(48).toString('base64url');
+  const owner = await users.upsertUserByAuthIdentity('worker-fixture', null, '連携テスト');
+  const bot = await db.user.create({ data: { role: 'BOT', accountName: 'worker test', branchName: '試験', accountNumber: String(Date.now()).slice(-7) } });
+  const app = await db.gameApplication.create({ data: { name: 'worker test', walletId: bot.id, returnUrl: 'http://localhost:3200/bubble-challenge', apiKeyHash: createHash('sha256').update(key).digest('hex') } });
+  await db.user.update({ where: { id: owner.id }, data: { balance: 3000 } });
+  await sql.query('DELETE FROM bubble_game_session');
+  await sql.query(`INSERT INTO meta (id) VALUES ('bubble-test') ON CONFLICT DO NOTHING`);
+  await sql.query(`UPDATE meta SET "bubbleGameSettings"=$1, "bubbleGameApiKey"=$2`, [JSON.stringify({ enabled: true, bankApiUrl: 'http://127.0.0.1:53501', bankPageUrl: 'http://localhost:53500', authUrl: 'https://auth.resonite.love', stakes: [100, 200, 500], rewardMultiplier: 5, fragmentPercent: 10, fragmentEvery: 8, idleSeconds: 30 }), key]);
+  let bank;
+  let worker;
+  const output = [];
+  const launch = (exe, args, options) => {
+    const child = spawn(exe, args, { ...options, stdio: ['ignore', 'pipe', 'pipe'] });
+    child.stdout.on('data', data => output.push(String(data)));
+    child.stderr.on('data', data => output.push(String(data)));
+    return child;
+  };
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const ready = async url => {
+    for (let i = 0; i < 80; i++) {
+      try { await fetch(url); return; } catch {}
+      await wait(250);
+    }
+    throw new Error(`Server failed to start: ${output.join('').slice(-3000)}`);
+  };
+  const stop = async child => {
+    if (!child || child.exitCode !== null) return;
+    const ended = new Promise(resolve => child.once('exit', resolve));
+    child.kill('SIGKILL'); await ended;
+  };
+  const startWorker = async () => {
+    worker = launch(process.execPath, ['built/bubble-worker.js'], {
+      cwd: path.join(root, 'packages/backend'), env: { ...process.env, MISSKEY_CONFIG_YML: 'bubble-test.yml', BUBBLE_WORKER_SECRET: secret, BUBBLE_WORKER_PORT: '54832' },
+    });
+    await ready('http://127.0.0.1:54832');
+  };
+  const command = async body => {
+    const response = await fetch('http://127.0.0.1:54832/command', { method: 'POST', headers: { 'content-type': 'application/json', 'x-bubble-secret': secret }, body: JSON.stringify({ userId: 'workerfixture', ...body }) });
+    const result = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(result));
+    assert.ok(!JSON.stringify(result).includes(key));
+    return result.session;
+  };
+  try {
+    bank = launch(process.execPath, ['dist/main.js'], { cwd: path.resolve(__dirname, '..'), env: { ...process.env, PORT: '53501', HOST: '127.0.0.1', SESSION_SECRET: secret, REDIS_URL: 'redis://127.0.0.1:56380/13', APP_AUDIENCE: 'http://localhost:53500', BANK_PUBLIC_ORIGIN: 'http://localhost:53500' } });
+    await ready('http://127.0.0.1:53501');
+    if (process.env.RUN_POSTMAN === '1') {
+      await mkdir('.tmp', { recursive: true });
+      await writeFile('.tmp/game.environment.json', JSON.stringify({ name: 'Isolated game test', values: [
+        { key: 'baseUrl', value: 'http://127.0.0.1:53501', enabled: true },
+        { key: 'bearerToken', value: key, enabled: true },
+        { key: 'payerAuthId', value: 'worker-fixture', enabled: true },
+      ] }));
+      const result = spawnSync('postman', ['collection', 'run', 'postman/collections/game-payments-smoke', '-e', '.tmp/game.environment.json', '--no-report-events'], { shell: true, encoding: 'utf8' });
+      console.log(result.stdout);
+      await writeFile('.tmp/game-postman-result.txt', result.stdout + result.stderr);
+      assert.equal(result.status, 0, result.stderr);
+    }
+    await startWorker();
+    const pending = await command({ action: 'create', authId: 'worker-fixture', stake: 100 });
+    assert.equal(pending.phase, 'pending');
+    const payment = await db.gamePayment.findFirstOrThrow({ where: { applicationId: app.id, reference: pending.id } });
+    await Promise.all([service.approve(payment.id, owner.id, {}), service.approve(payment.id, owner.id, {})]);
+    const playing = await command({ action: 'poll', id: pending.id });
+    assert.equal(playing.phase, 'playing');
+    await command({ action: 'input', id: pending.id, sequence: 1, operation: 'drop', x: 225 });
+    await wait(1100);
+    await stop(worker); await startWorker();
+    const restored = await command({ action: 'poll', id: pending.id });
+    assert.equal(restored.phase, 'playing');
+    assert.equal(restored.sequence, 1);
+    assert.ok(restored.frame > 0);
+    await stop(bank);
+    const deferred = await command({ action: 'finish', id: pending.id });
+    assert.equal(deferred.phase, 'settling');
+    await stop(worker);
+    bank = launch(process.execPath, ['dist/main.js'], { cwd: path.resolve(__dirname, '..'), env: { ...process.env, PORT: '53501', HOST: '127.0.0.1', SESSION_SECRET: secret, REDIS_URL: 'redis://127.0.0.1:56380/13', APP_AUDIENCE: 'http://localhost:53500' } });
+    await ready('http://127.0.0.1:53501'); await startWorker();
+    let settled;
+    for (let i = 0; i < 60; i++) {
+      settled = await command({ action: 'poll', id: pending.id });
+      if (settled.phase === 'settled') break;
+      await wait(250);
+    }
+    assert.equal(settled.phase, 'settled');
+    await command({ action: 'finish', id: pending.id });
+    assert.equal(Number((await db.user.findUniqueOrThrow({ where: { id: owner.id } })).balance), 2900);
+    assert.equal(await db.transaction.count({ where: { senderUserId: owner.id, recipientUserId: bot.id } }), 1);
+    const saved = (await sql.query('SELECT active,data FROM bubble_game_session WHERE id=$1', [pending.id])).rows[0];
+    assert.equal(saved.active, false);
+    assert.equal(saved.data.apiKey, '');
+    // A paid entry abandoned before returning to the game is refunded after recovery.
+    const abandoned = await command({ action: 'create', authId: 'worker-fixture', stake: 200 });
+    const abandonedPayment = await db.gamePayment.findFirstOrThrow({ where: { reference: abandoned.id } });
+    await service.approve(abandonedPayment.id, owner.id, {});
+    await stop(worker);
+    await sql.query(`UPDATE bubble_game_session SET data=jsonb_set(data,'{paidSeenAt}',$2::jsonb) WHERE id=$1`, [abandoned.id, String(Date.now() - 301000)]);
+    await startWorker(); await wait(1500);
+    const refunded = await command({ action: 'poll', id: abandoned.id });
+    assert.equal(refunded.phase, 'refunded');
+    assert.equal(Number((await db.user.findUniqueOrThrow({ where: { id: owner.id } })).balance), 2900);
+  } finally {
+    await stop(worker); await stop(bank); await sql.end(); await db.$disconnect();
+  }
+});

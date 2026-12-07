@@ -60,6 +60,7 @@ redis/
 
 # Local generated tooling (the hand-maintained contract and requests are tracked)
 /postman/collections/Bank account contract/
+/postman/collections/Game payments/
 /postman/skills/*
 !/postman/skills/api-builder/
 /.postman/skills.json

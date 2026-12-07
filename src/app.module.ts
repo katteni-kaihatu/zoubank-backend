@@ -13,6 +13,8 @@ import { TransactionController } from './transaction/transaction.controller';
 import { TransactionService } from './transaction/transaction.service';
 import { ProxyController } from './proxy/proxy.controller';
 import { ProxyService } from './proxy/proxy.service';
+import { GamePaymentController } from './game/game-payment.controller';
+import { GamePaymentService } from './game/game-payment.service';
 
 @Module({
   imports: [ConfigModule.forRoot()],
@@ -23,6 +25,7 @@ import { ProxyService } from './proxy/proxy.service';
     AdminController,
     TransactionController,
     ProxyController,
+    GamePaymentController,
   ],
   providers: [
     PrismaService,
@@ -31,6 +34,7 @@ import { ProxyService } from './proxy/proxy.service';
     UserService,
     TransactionService,
     ProxyService,
+    GamePaymentService,
   ],
 })
 export class AppModule {}

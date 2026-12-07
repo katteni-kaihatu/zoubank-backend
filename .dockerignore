@@ -7,3 +7,5 @@ coverage
 build
 .postman
 postman
+.tmp
+.temp

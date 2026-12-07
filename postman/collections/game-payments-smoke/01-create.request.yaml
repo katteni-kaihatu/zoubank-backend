@@ -1,0 +1,26 @@
+$kind: http-request
+name: Create immutable intent
+order: 1000
+method: POST
+url: '{{baseUrl}}/game-payments'
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: '{"reference":"{{reference}}","payerAuthId":"{{payerAuthId}}","stake":100,"rewardLimit":510}'
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      pm.collectionVariables.set('reference', pm.variables.replaceIn('{{$guid}}'));
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Created as pending with exact limits', () => {
+        pm.response.to.have.status(201);
+        const value = pm.response.json();
+        pm.expect(value.status).to.eql('PENDING');
+        pm.expect(value.stake).to.eql(100);
+        pm.expect(value.rewardLimit).to.eql(510);
+        pm.collectionVariables.set('paymentId', value.id);
+      });
