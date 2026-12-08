@@ -10,6 +10,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { GameApplication, GamePayment, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { UserService } from '../user/user.service';
+import { recordTransferWithin } from '../transaction/ledger';
 
 type PaymentWithApp = GamePayment & { application: GameApplication };
 
@@ -220,33 +221,24 @@ export class GamePaymentService {
     const recipient = await tx.user.findUnique({ where: { id: recipientId } });
     if (!sender || !recipient || (issue && sender.role !== 'BOT'))
       throw new BadRequestException('Invalid game wallet');
-    if (!issue) {
-      const result = await tx.user.updateMany({
-        where: { id: senderId, balance: { gte: amount } },
-        data: { balance: { decrement: amount } },
-      });
-      if (result.count !== 1)
-        throw new BadRequestException('口座残高が不足しています');
-    }
-    await tx.user.update({
-      where: { id: recipientId },
-      data: { balance: { increment: amount } },
-    });
-    await tx.transaction.create({
-      data: {
-        senderUserId: senderId,
-        recipientUserId: recipientId,
-        amount,
-        externalData: {
-          memo: `${payment.title ?? payment.application.name} ${kind}`,
-          customData: {
-            gamePaymentId: payment.id,
-            reference: payment.reference,
-            kind,
-          },
+    await recordTransferWithin(
+      tx,
+      sender,
+      recipient,
+      new Prisma.Decimal(amount),
+      {
+        memo: `${payment.title ?? payment.application.name} ${kind}`,
+        customData: {
+          gamePaymentId: payment.id,
+          reference: payment.reference,
+          kind,
         },
       },
-    });
+      {
+        kind: kind === '返金' ? 'REFUND' : 'TRANSFER',
+        issue: issue || kind === '返金',
+      },
+    );
   }
 
   async approve(id: string, actorId: string, data: Record<string, unknown>) {

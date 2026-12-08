@@ -126,7 +126,17 @@ test('account API keys and bank administration enforce ownership and issuance ap
       assert.equal((await request(`/admin/bot-requests/${requested.body.id}/approve`, { method: 'POST', cookie: admin.cookie, body: { note: '承認' } })).status, 201);
       const key = (await request(`/accounts/${owner.body.id}/api-keys`, { method: 'POST', cookie: owner.cookie, body: { name: 'Bot', scopes: ['transfer:write'] } })).body;
       assert.equal((await request('/transaction', { method: 'POST', token: key.secret, body: { recipientId: other.body.id, amount: '1000' } })).status, 201);
-      assert.equal((await db.user.findUniqueOrThrow({ where: { id: owner.body.id } })).balance.toString(), '25.25');
+      assert.equal((await db.user.findUniqueOrThrow({ where: { id: owner.body.id } })).balance.toString(), '0');
+      const burns = await db.transaction.findMany({ where: { senderUserId: owner.body.id, kind: 'BURN' } });
+      assert.equal(burns.length, 1);
+      assert.equal(burns[0].burnedAmount.toString(), '25.25');
+      const paidToBot = await request('/transaction', { method: 'POST', cookie: other.cookie, body: { recipientId: owner.body.id, amount: '1.25' } });
+      assert.equal(paidToBot.status, 201);
+      const received = await request(`/accounts/${owner.body.id}`, { cookie: owner.cookie });
+      assert.equal(received.body.balance, '0');
+      assert.equal(received.body.incomingTransfers.find(entry => entry.id === paidToBot.body.transactionId).burnedAmount, '1.25');
+      const paidFromUser = await request(`/accounts/${other.body.id}`, { cookie: other.cookie });
+      assert.ok(paidFromUser.body.outgoingTransfers.some(entry => entry.id === paidToBot.body.transactionId));
       assert.equal((await request(`/admin/accounts/${owner.body.id}/fund`, { method: 'POST', cookie: admin.cookie, body: { requestId: randomUUID(), amount: '10', note: 'test' } })).status, 409);
       assert.equal((await request(`/admin/accounts/${owner.body.id}/demote`, { method: 'POST', cookie: admin.cookie, body: {} })).status, 201);
       assert.equal((await request('/transaction', { method: 'POST', token: key.secret, body: { recipientId: other.body.id, amount: '1000' } })).status, 400);
@@ -155,6 +165,7 @@ test('account API keys and bank administration enforce ownership and issuance ap
       assert.ok((await keys.create(owner.body.id, child.id, { name: 'replacement', scopes: ['account:read'] })).secret);
     });
     await t.test('legacy user API tokens still work and admin output contains no key material', async () => {
+      await app.get(BankAdminService).fund(admin.body.id, owner.body.id, { requestId: randomUUID(), amount: '1', note: 'legacy API compatibility' });
       const token = randomBytes(32).toString('hex');
       await db.user.update({ where: { id: owner.body.id }, data: { APITokenHash: createHash('sha256').update(token).digest('hex') } });
       assert.equal((await request('/transaction', { method: 'POST', token, body: { recipientId: other.body.id, amount: '1' } })).status, 201);

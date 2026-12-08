@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Zoubank account keys and administration
-  version: 1.0.0
+  version: 1.1.0
   description: |
     USER, BOT and ADMIN account types are retained. Ordinary account owners can create
     revocable keys scoped to one owned account. BOT status enables currency issuance
@@ -10,6 +10,8 @@ info:
     Administrators are configured by BANK_ADMIN_ACCOUNT_IDS or BANK_ADMIN_AUTH_IDS,
     or an authenticated owner whose existing bank role is ADMIN. API keys cannot
     create more keys, request/approve a role change, fund accounts or access admin data.
+    BOT accounts have zero spendable balance. Approval burns an existing balance with
+    a BURN transaction and administrator audit record; demotion does not restore it.
 servers:
   - url: https://zoubank.resonite.love/api
   - url: http://127.0.0.1:3404
@@ -298,7 +300,7 @@ components:
         id: { type: string }
         actorId: { type: string }
         accountId: { type: string }
-        kind: { type: string, enum: [FUND, APPROVE_BOT, REJECT_BOT, DEMOTE_BOT] }
+        kind: { type: string, enum: [FUND, APPROVE_BOT, REJECT_BOT, DEMOTE_BOT, BURN_BALANCE] }
         requestId: { type: string, nullable: true }
         transactionId: { type: integer, nullable: true }
         details: { type: object }

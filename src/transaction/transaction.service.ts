@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma, User } from '@prisma/client';
+import { recordTransferWithin } from './ledger';
 
 export type TransferActor = {
   id: string;
@@ -80,25 +81,6 @@ export class TransactionService {
       !(actor.allowOwnedAccounts && source.ownerId === actor.id)
     )
       throw new ForbiddenException('Sender account is not owned');
-    if (source.role === 'USER') {
-      const debit = await tx.user.updateMany({
-        where: { id: source.id, balance: { gte: amount } },
-        data: { balance: { decrement: amount } },
-      });
-      if (debit.count !== 1)
-        throw new BadRequestException('口座残高が不足しています');
-    }
-    await tx.user.update({
-      where: { id: destination.id },
-      data: { balance: { increment: amount } },
-    });
-    return tx.transaction.create({
-      data: {
-        amount,
-        senderUserId: source.id,
-        recipientUserId: destination.id,
-        externalData,
-      },
-    });
+    return recordTransferWithin(tx, source, destination, amount, externalData);
   }
 }

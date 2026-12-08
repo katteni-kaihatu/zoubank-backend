@@ -106,6 +106,9 @@ model UserAlias {
 model Transaction {
   id        Int      @id @default(autoincrement())
   amount    Decimal
+  kind      String   @default("TRANSFER")
+  issuedAmount Decimal @default(0)
+  burnedAmount Decimal @default(0)
   createdAt DateTime @default(now())
 
   senderUserId    String? @map("senderId")

@@ -10,6 +10,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { TransactionService } from '../transaction/transaction.service';
 import { inputObject, positiveAmount, textField } from '../user/account-access';
 import { UserService } from '../user/user.service';
+import { burnBalanceWithin } from '../transaction/ledger';
 
 const accountSelection = {
   id: true,
@@ -171,6 +172,21 @@ export class BankAdminService {
           (account.ownerId ?? account.id) !== request.requestedById
         )
           throw new ConflictException('口座の所有者または種類が変わっています');
+        const burned = await burnBalanceWithin(tx, account.id, {
+          memo: 'BOT口座への変更に伴う残高の焼却',
+          customData: { administratorId: administrator.id, requestId },
+        });
+        if (burned) {
+          await tx.bankAdminAction.create({
+            data: {
+              actorId: administrator.id,
+              accountId: account.id,
+              kind: 'BURN_BALANCE',
+              transactionId: burned.id,
+              details: { amount: burned.amount.toString(), requestId },
+            },
+          });
+        }
         await tx.user.update({
           where: { id: account.id },
           data: { role: 'BOT' },

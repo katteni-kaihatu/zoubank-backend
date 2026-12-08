@@ -9,4 +9,7 @@ headers:
 scripts:
 - type: afterResponse
   language: text/javascript
-  code: pm.test('BOT granted',()=>{pm.response.to.have.status(200);pm.expect(pm.response.json().role).eq('BOT');});
+  code: >-
+    pm.test('BOT granted without a balance and conversion burn is recorded',()=>{
+    pm.response.to.have.status(200);const b=pm.response.json();pm.expect(b.role).eq('BOT');
+    pm.expect(b.balance).eq('0');pm.expect(b.outgoingTransfers.some(t=>t.kind==='BURN'&&Number(t.burnedAmount)>0)).eq(true);});

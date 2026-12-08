@@ -1,10 +1,13 @@
 openapi: 3.0.3
 info:
   title: Zoubank payments
-  version: 1.4.0
+  version: 1.5.0
   description: 'A server API key belongs to one registered game application and one BOT wallet.
 
     A logged-in bank user explicitly approves each fee. Login alone never debits a wallet.
+    BOT receipts are burned immediately and do not create spendable BOT balances.
+    Refunds reissue only the original fee to the original payer, at most once, without
+    requiring a BOT balance. Refund and payment histories remain visible to the payer.
 
     (applicationId, reference) identifies one immutable payment. All transitions lock the
 

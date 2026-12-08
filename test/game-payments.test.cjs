@@ -129,7 +129,10 @@ test('game payments preserve ownership and exactly-once money movement', async t
       const p = await make();
       await Promise.all(Array.from({ length: 12 }, () => service.approve(p.id, owner.id, {})));
       assert.equal(await balance(owner.id), 4800);
-      assert.equal(await balance(bot.id), 200);
+      assert.equal(await balance(bot.id), 0);
+      const paidEntry = await db.transaction.findFirstOrThrow({ where: { senderUserId: owner.id } });
+      assert.equal(paidEntry.burnedAmount.toString(), '200');
+      assert.equal(paidEntry.recipientUserId, bot.id);
       assert.equal(await db.transaction.count(), 1);
       const response = await service.get(p.id, owner.id);
       assert.equal(response.status, 'PAID');
@@ -190,6 +193,11 @@ test('game payments preserve ownership and exactly-once money movement', async t
       await service.transition(p.id, app, 'start');
       await Promise.all(Array.from({ length: 8 }, () => service.transition(p.id, app, 'refund')));
       assert.equal(await balance(owner.id), before);
+      assert.equal(await balance(bot.id), 0);
+      const refundEntries = await db.transaction.findMany({ where: { kind: 'REFUND', recipientUserId: owner.id } });
+      const refund = refundEntries.filter(entry => entry.externalData.customData.gamePaymentId === p.id);
+      assert.equal(refund.length, 1);
+      assert.equal(refund[0].issuedAmount.toString(), String(p.stake));
       await assert.rejects(service.transition(p.id, app, 'settle', 1020), { status: 409 });
       const raced = await make();
       await service.approve(raced.id, owner.id, {});

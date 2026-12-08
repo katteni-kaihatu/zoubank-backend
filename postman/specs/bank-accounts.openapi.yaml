@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Zoubank multiple accounts
-  version: 0.5.0
+  version: 0.6.0
   description: |
     A signed-in owner has one legacy/main wallet and any number of additional wallets.
     Existing wallet IDs, balances, transaction references and legacy API-token behavior remain.
@@ -9,6 +9,11 @@ info:
     Branch names are NFC-normalized and trimmed; account numbers are seven ASCII digits
     (full-width input is normalized). The branch/name-number pair is unique in PostgreSQL.
     Branch names and account numbers are assigned at creation and cannot be updated afterwards.
+    BOT wallets have no spendable balance: their transfers issue currency and their
+    receipts burn currency. Both sides retain the original transaction in their history.
+    Transaction kind is TRANSFER, REFUND or BURN; issuedAmount and burnedAmount record
+    supply effects separately from the amount shown to the sender and recipient.
+    BURN is an audit entry for converting an existing balance to a balance-free BOT.
 servers:
   - url: http://127.0.0.1:53451
 security:
@@ -239,3 +244,20 @@ components:
             displayName: { type: string, nullable: true }
             resoniteUserId: { type: string, nullable: true }
             role: { type: string, enum: [USER, BOT, ADMIN] }
+            incomingTransfers: { type: array, items: { $ref: '#/components/schemas/Transaction' } }
+            outgoingTransfers: { type: array, items: { $ref: '#/components/schemas/Transaction' } }
+    Transaction:
+      type: object
+      required: [id, amount, kind, issuedAmount, burnedAmount, createdAt]
+      properties:
+        id: { type: integer }
+        amount: { type: string }
+        kind: { type: string, enum: [TRANSFER, REFUND, BURN] }
+        issuedAmount: { type: string, description: Currency issued by this entry; historical unclassified entries remain zero }
+        burnedAmount: { type: string, description: Currency burned by this entry }
+        createdAt: { type: string, format: date-time }
+        senderUserId: { type: string, nullable: true }
+        recipientUserId: { type: string, nullable: true }
+        sender: { nullable: true, allOf: [{ $ref: '#/components/schemas/AccountAddress' }] }
+        recipient: { nullable: true, allOf: [{ $ref: '#/components/schemas/AccountAddress' }] }
+        externalData: { type: object }
