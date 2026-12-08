@@ -1,28 +1,64 @@
 openapi: 3.0.3
 info:
-  title: Zoubank game payments
-  version: 1.3.0
-  description: |
-    A server API key belongs to one registered game application and one BOT wallet.
+  title: Zoubank payments
+  version: 1.4.0
+  description: 'A server API key belongs to one registered game application and one BOT wallet.
+
     A logged-in bank user explicitly approves each fee. Login alone never debits a wallet.
+
     (applicationId, reference) identifies one immutable payment. All transitions lock the
+
     payment and wallet rows; duplicate calls return the committed result, conflicting
+
     duplicates return 409. The base settlement is bounded by rewardLimit. An explicitly
+
     enabled application may also pay verified bonus units, with no gameplay count cap.
+
     At bonusPercent 25, one unit is one legacy pair and pays stake / 4.
+
     At bonusPercent 1, units are the sum of cleared levels and each pays floor(stake / 100), always integer.
-    At bonusPercent 5, legacy units are the sum of cleared levels and each pays floor(stake / 20), always integer.
+
+    At bonusPercent 5, legacy units are the sum of cleared levels and each pays floor(stake / 20), always
+    integer.
+
     Only the trusted game server supplies these counts.
+
     The payout always goes to the same wallet that paid the fee. Refund and settlement
+
     are mutually exclusive. The game server must confirm payment server-to-server.
+
+
+    The canonical API is /payments; /game-payments remains a compatible alias.
+
+    The browser confirmation page is /payment?id={paymentId}; /game-payment remains an alias.
+
+    An optional title (1-120 Unicode characters) and description (up to 2000 Unicode
+
+    characters) are immutable payment metadata. Omitted title displays the application''s
+
+    registered name; omitted/empty description is null. Whitespace is trimmed and line
+
+    endings are normalized; title must be single-line. Text is rendered as plain text.
+
+    New applications return the reference using a configurable referenceParameter,
+
+    defaulting to reference. Existing applications retain challenge after migration.
+
+    Only the configured application returnUrl is used; request bodies cannot override it.
+
+    '
 servers:
-  - url: http://127.0.0.1:53451
+- url: https://zoubank.resonite.love/api
+  description: Public bank API
+- url: http://127.0.0.1:53503
+  description: Isolated integration test backend
 paths:
-  /game-payments:
+  /payments:
     post:
-      operationId: createGamePayment
+      operationId: createPayment
       summary: Create or retrieve an immutable game payment
-      security: [{ gameApiKey: [] }]
+      security:
+      - gameApiKey: []
       requestBody:
         required: true
         content:
@@ -30,23 +66,60 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [reference, payerAuthId, stake, rewardLimit]
+              required:
+              - reference
+              - payerAuthId
+              - stake
+              - rewardLimit
               properties:
-                reference: { type: string, format: uuid }
-                payerAuthId: { type: string, minLength: 1, maxLength: 128 }
-                stake: { type: integer, minimum: 1, maximum: 10000 }
-                rewardLimit: { type: integer, minimum: 1, maximum: 100000 }
-                bonusPercent: { type: integer, enum: [0, 1, 5, 25], default: 0, description: Must not exceed the application maxBonusPercent. }
+                reference:
+                  type: string
+                  format: uuid
+                payerAuthId:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                stake:
+                  type: integer
+                  minimum: 1
+                  maximum: 10000
+                rewardLimit:
+                  type: integer
+                  minimum: 1
+                  maximum: 100000
+                bonusPercent:
+                  type: integer
+                  enum:
+                  - 0
+                  - 1
+                  - 5
+                  - 25
+                  default: 0
+                  description: Must not exceed the application maxBonusPercent.
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                  description: Optional single-line payment title. Immutable after creation.
+                description:
+                  type: string
+                  maxLength: 2000
+                  description: Optional plain-text explanation for the payer. Immutable after creation.
       responses:
-        '201': { $ref: '#/components/responses/Payment' }
-        '400': { $ref: '#/components/responses/Invalid' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '409': { $ref: '#/components/responses/Conflict' }
-  /game-payments/application:
+        '201':
+          $ref: '#/components/responses/Payment'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /payments/application:
     get:
-      operationId: getGameApplication
+      operationId: getPaymentApplication
       summary: Verify the server key and inspect its application limits
-      security: [{ gameApiKey: [] }]
+      security:
+      - gameApiKey: []
       responses:
         '200':
           description: Registered application, without the secret key
@@ -54,32 +127,315 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [id, name, walletId, maxStake, maxReward]
+                required:
+                - id
+                - name
+                - walletId
+                - maxStake
+                - maxReward
+                - returnUrl
+                - referenceParameter
                 properties:
-                  id: { type: string }
-                  name: { type: string }
-                  walletId: { type: string }
-                  maxStake: { type: integer }
-                  maxReward: { type: integer }
-                  maxBonusPercent: { type: integer, enum: [0, 25] }
-        '401': { $ref: '#/components/responses/Unauthorized' }
+                  id:
+                    type: string
+                  name:
+                    type: string
+                  walletId:
+                    type: string
+                  maxStake:
+                    type: integer
+                  maxReward:
+                    type: integer
+                  maxBonusPercent:
+                    type: integer
+                    enum:
+                    - 0
+                    - 25
+                  returnUrl:
+                    type: string
+                    format: uri
+                  referenceParameter:
+                    type: string
+                    pattern: ^[A-Za-z][A-Za-z0-9_-]{0,31}$
+                    default: reference
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /payments/{id}:
+    parameters:
+    - $ref: '#/components/parameters/Id'
+    get:
+      operationId: getPayment
+      summary: Read own payment as its application or intended bank owner
+      security:
+      - gameApiKey: []
+      - bankSession: []
+      responses:
+        '200':
+          $ref: '#/components/responses/Payment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/Missing'
+  /payments/{id}/approve:
+    parameters:
+    - $ref: '#/components/parameters/Id'
+    post:
+      operationId: approvePayment
+      summary: Debit exactly one fee after explicit approval by its bank owner
+      description: Requires the configured bank Origin header, a bank session, and an owned source wallet.
+      security:
+      - bankSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                accountId:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+      responses:
+        '200':
+          $ref: '#/components/responses/Payment'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Origin check failed
+        '404':
+          $ref: '#/components/responses/Missing'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /payments/{id}/start:
+    parameters:
+    - $ref: '#/components/parameters/Id'
+    post:
+      operationId: startPayment
+      summary: Claim an approved payment before starting its game
+      security:
+      - gameApiKey: []
+      responses:
+        '200':
+          $ref: '#/components/responses/Payment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/Missing'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /payments/{id}/settle:
+    parameters:
+    - $ref: '#/components/parameters/Id'
+    post:
+      operationId: settlePayment
+      summary: Issue the bounded base reward plus approved bonus units, once
+      description: amount is the base reward. Total payout is amount plus bonusCount units. At bonusPercent
+        1, each unit pays floor(stake / 100). At bonusPercent 5, each unit pays floor(stake / 20), always
+        integer. At bonusPercent 25, each pays stake / 4, in exact quarters. Repeated calls must retain
+        both amount and bonusCount.
+      security:
+      - gameApiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - amount
+              properties:
+                amount:
+                  type: integer
+                  minimum: 0
+                  maximum: 100000
+                bonusCount:
+                  type: integer
+                  minimum: 0
+                  maximum: 2147483647
+                  default: 0
+      responses:
+        '200':
+          $ref: '#/components/responses/Payment'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/Missing'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /payments/{id}/cancel:
+    parameters:
+    - $ref: '#/components/parameters/Id'
+    post:
+      operationId: cancelPayment
+      summary: Atomically cancel an unpaid intent, or return its current paid state
+      security:
+      - gameApiKey: []
+      responses:
+        '200':
+          $ref: '#/components/responses/Payment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/Missing'
+  /payments/{id}/refund:
+    parameters:
+    - $ref: '#/components/parameters/Id'
+    post:
+      operationId: refundPayment
+      summary: Return the exact fee after a server-side failure, once
+      security:
+      - gameApiKey: []
+      responses:
+        '200':
+          $ref: '#/components/responses/Payment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/Missing'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /game-payments:
+    post:
+      operationId: createGamePayment
+      summary: Create or retrieve an immutable game payment
+      security:
+      - gameApiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - reference
+              - payerAuthId
+              - stake
+              - rewardLimit
+              properties:
+                reference:
+                  type: string
+                  format: uuid
+                payerAuthId:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                stake:
+                  type: integer
+                  minimum: 1
+                  maximum: 10000
+                rewardLimit:
+                  type: integer
+                  minimum: 1
+                  maximum: 100000
+                bonusPercent:
+                  type: integer
+                  enum:
+                  - 0
+                  - 1
+                  - 5
+                  - 25
+                  default: 0
+                  description: Must not exceed the application maxBonusPercent.
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                  description: Optional single-line payment title. Immutable after creation.
+                description:
+                  type: string
+                  maxLength: 2000
+                  description: Optional plain-text explanation for the payer. Immutable after creation.
+      responses:
+        '201':
+          $ref: '#/components/responses/Payment'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      deprecated: true
+  /game-payments/application:
+    get:
+      operationId: getGameApplication
+      summary: Verify the server key and inspect its application limits
+      security:
+      - gameApiKey: []
+      responses:
+        '200':
+          description: Registered application, without the secret key
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - id
+                - name
+                - walletId
+                - maxStake
+                - maxReward
+                - returnUrl
+                - referenceParameter
+                properties:
+                  id:
+                    type: string
+                  name:
+                    type: string
+                  walletId:
+                    type: string
+                  maxStake:
+                    type: integer
+                  maxReward:
+                    type: integer
+                  maxBonusPercent:
+                    type: integer
+                    enum:
+                    - 0
+                    - 25
+                  returnUrl:
+                    type: string
+                    format: uri
+                  referenceParameter:
+                    type: string
+                    pattern: ^[A-Za-z][A-Za-z0-9_-]{0,31}$
+                    default: reference
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+      deprecated: true
   /game-payments/{id}:
-    parameters: [{ $ref: '#/components/parameters/Id' }]
+    parameters:
+    - $ref: '#/components/parameters/Id'
     get:
       operationId: getGamePayment
       summary: Read own payment as its application or intended bank owner
-      security: [{ gameApiKey: [] }, { bankSession: [] }]
+      security:
+      - gameApiKey: []
+      - bankSession: []
       responses:
-        '200': { $ref: '#/components/responses/Payment' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '404': { $ref: '#/components/responses/Missing' }
+        '200':
+          $ref: '#/components/responses/Payment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/Missing'
+      deprecated: true
   /game-payments/{id}/approve:
-    parameters: [{ $ref: '#/components/parameters/Id' }]
+    parameters:
+    - $ref: '#/components/parameters/Id'
     post:
       operationId: approveGamePayment
       summary: Debit exactly one fee after explicit approval by its bank owner
       description: Requires the configured bank Origin header, a bank session, and an owned source wallet.
-      security: [{ bankSession: [] }]
+      security:
+      - bankSession: []
       requestBody:
         required: true
         content:
@@ -88,32 +444,54 @@ paths:
               type: object
               additionalProperties: false
               properties:
-                accountId: { type: string, minLength: 1, maxLength: 128 }
+                accountId:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
       responses:
-        '200': { $ref: '#/components/responses/Payment' }
-        '400': { $ref: '#/components/responses/Invalid' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '403': { description: Origin check failed }
-        '404': { $ref: '#/components/responses/Missing' }
-        '409': { $ref: '#/components/responses/Conflict' }
+        '200':
+          $ref: '#/components/responses/Payment'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Origin check failed
+        '404':
+          $ref: '#/components/responses/Missing'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      deprecated: true
   /game-payments/{id}/start:
-    parameters: [{ $ref: '#/components/parameters/Id' }]
+    parameters:
+    - $ref: '#/components/parameters/Id'
     post:
       operationId: startPaidGame
       summary: Claim an approved payment before starting its game
-      security: [{ gameApiKey: [] }]
+      security:
+      - gameApiKey: []
       responses:
-        '200': { $ref: '#/components/responses/Payment' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '404': { $ref: '#/components/responses/Missing' }
-        '409': { $ref: '#/components/responses/Conflict' }
+        '200':
+          $ref: '#/components/responses/Payment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/Missing'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      deprecated: true
   /game-payments/{id}/settle:
-    parameters: [{ $ref: '#/components/parameters/Id' }]
+    parameters:
+    - $ref: '#/components/parameters/Id'
     post:
       operationId: settlePaidGame
       summary: Issue the bounded base reward plus approved bonus units, once
-      description: amount is the base reward. Total payout is amount plus bonusCount units. At bonusPercent 1, each unit pays floor(stake / 100). At bonusPercent 5, each unit pays floor(stake / 20), always integer. At bonusPercent 25, each pays stake / 4, in exact quarters. Repeated calls must retain both amount and bonusCount.
-      security: [{ gameApiKey: [] }]
+      description: amount is the base reward. Total payout is amount plus bonusCount units. At bonusPercent
+        1, each unit pays floor(stake / 100). At bonusPercent 5, each unit pays floor(stake / 20), always
+        integer. At bonusPercent 25, each pays stake / 4, in exact quarters. Repeated calls must retain
+        both amount and bonusCount.
+      security:
+      - gameApiKey: []
       requestBody:
         required: true
         content:
@@ -121,66 +499,157 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [amount]
+              required:
+              - amount
               properties:
-                amount: { type: integer, minimum: 0, maximum: 100000 }
-                bonusCount: { type: integer, minimum: 0, maximum: 2147483647, default: 0 }
+                amount:
+                  type: integer
+                  minimum: 0
+                  maximum: 100000
+                bonusCount:
+                  type: integer
+                  minimum: 0
+                  maximum: 2147483647
+                  default: 0
       responses:
-        '200': { $ref: '#/components/responses/Payment' }
-        '400': { $ref: '#/components/responses/Invalid' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '404': { $ref: '#/components/responses/Missing' }
-        '409': { $ref: '#/components/responses/Conflict' }
+        '200':
+          $ref: '#/components/responses/Payment'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/Missing'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      deprecated: true
   /game-payments/{id}/cancel:
-    parameters: [{ $ref: '#/components/parameters/Id' }]
+    parameters:
+    - $ref: '#/components/parameters/Id'
     post:
       operationId: cancelUnpaidGame
       summary: Atomically cancel an unpaid intent, or return its current paid state
-      security: [{ gameApiKey: [] }]
+      security:
+      - gameApiKey: []
       responses:
-        '200': { $ref: '#/components/responses/Payment' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '404': { $ref: '#/components/responses/Missing' }
+        '200':
+          $ref: '#/components/responses/Payment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/Missing'
+      deprecated: true
   /game-payments/{id}/refund:
-    parameters: [{ $ref: '#/components/parameters/Id' }]
+    parameters:
+    - $ref: '#/components/parameters/Id'
     post:
       operationId: refundFailedGame
       summary: Return the exact fee after a server-side failure, once
-      security: [{ gameApiKey: [] }]
+      security:
+      - gameApiKey: []
       responses:
-        '200': { $ref: '#/components/responses/Payment' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '404': { $ref: '#/components/responses/Missing' }
-        '409': { $ref: '#/components/responses/Conflict' }
+        '200':
+          $ref: '#/components/responses/Payment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/Missing'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      deprecated: true
 components:
   securitySchemes:
-    gameApiKey: { type: http, scheme: bearer, description: Server-only game application API key }
-    bankSession: { type: apiKey, in: cookie, name: zoubank-session }
+    gameApiKey:
+      type: http
+      scheme: bearer
+      description: Server-only game application API key
+    bankSession:
+      type: apiKey
+      in: cookie
+      name: zoubank-session
   parameters:
-    Id: { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    Id:
+      in: path
+      name: id
+      required: true
+      schema:
+        type: string
+        format: uuid
   schemas:
     Payment:
       type: object
-      required: [id, reference, applicationName, stake, rewardLimit, status, payout, expiresAt, returnUrl]
+      required:
+      - id
+      - reference
+      - applicationName
+      - stake
+      - rewardLimit
+      - status
+      - payout
+      - expiresAt
+      - returnUrl
+      - title
+      - description
       properties:
-        id: { type: string, format: uuid }
-        reference: { type: string, format: uuid }
-        applicationName: { type: string }
-        stake: { type: integer }
-        rewardLimit: { type: integer }
-        status: { type: string, enum: [PENDING, PAID, STARTED, SETTLED, REFUNDED, CANCELLED] }
-        payout: { type: number, multipleOf: 0.25, nullable: true }
-        bonusPercent: { type: integer, enum: [0, 1, 5, 25] }
-        bonusCount: { type: integer, minimum: 0 }
-        expiresAt: { type: string, format: date-time }
-        returnUrl: { type: string, format: uri }
+        id:
+          type: string
+          format: uuid
+        reference:
+          type: string
+          format: uuid
+        applicationName:
+          type: string
+        stake:
+          type: integer
+        rewardLimit:
+          type: integer
+        status:
+          type: string
+          enum:
+          - PENDING
+          - PAID
+          - STARTED
+          - SETTLED
+          - REFUNDED
+          - CANCELLED
+        payout:
+          type: number
+          multipleOf: 0.25
+          nullable: true
+        bonusPercent:
+          type: integer
+          enum:
+          - 0
+          - 1
+          - 5
+          - 25
+        bonusCount:
+          type: integer
+          minimum: 0
+        expiresAt:
+          type: string
+          format: date-time
+        returnUrl:
+          type: string
+          format: uri
+        title:
+          type: string
+          description: Stored title, or the registered application name for legacy payments.
+        description:
+          type: string
+          nullable: true
   responses:
     Payment:
       description: Payment state; duplicate successful operations return this same state
       content:
         application/json:
-          schema: { $ref: '#/components/schemas/Payment' }
-    Invalid: { description: Invalid body or insufficient balance }
-    Unauthorized: { description: Missing or invalid authentication }
-    Missing: { description: Payment not found or not owned }
-    Conflict: { description: 'Conflicting immutable values, expired approval, or terminal state' }
+          schema:
+            $ref: '#/components/schemas/Payment'
+    Invalid:
+      description: Invalid body or insufficient balance
+    Unauthorized:
+      description: Missing or invalid authentication
+    Missing:
+      description: Payment not found or not owned
+    Conflict:
+      description: Conflicting immutable values, expired approval, or terminal state

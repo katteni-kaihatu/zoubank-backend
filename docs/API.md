@@ -1,0 +1,179 @@
+# 🐘銀行 API・サービス連携ガイド
+
+🐘銀行はKokoAuthを利用するポイント銀行です。通常の送金APIと、本人の承認を受けて料金を引き落とす支払いAPIがあります。
+
+公開APIの基点は `https://zoubank.resonite.love/api` です。以下では、この基点からのパスを記載します。バックエンドへ直接接続するローカルテストでは `/api` を付けません。
+
+## 認証を選ぶ
+
+| 用途 | 認証 |
+| --- | --- |
+| 口座一覧・口座管理・本人による支払い承認 | 銀行のログインCookie `zoubank-session` |
+| 通常の送金 | 銀行のログインCookie、または送金元のユーザー用APIキー |
+| サービスの支払い依頼・開始・精算・返金 | アプリ用APIキー `Authorization: Bearer <key>` |
+
+アプリ用キーとユーザー用キーは別です。アプリ用キーは、そのアプリに属する支払いだけを操作できます。利用者の送金用キーをサービスへ渡す必要はありません。
+
+銀行の `/login` からKokoAuthへ進むと、認証後に銀行の `/login?RLToken=…` へ戻ります。フロントエンドはトークンをURLから取り除き、`POST /auth` に渡して銀行セッションを作ります。ログインしただけでは料金を引き落としません。
+
+## 口座と通常の送金
+
+- `GET /user`：ログイン中の利用者を取得します。
+- `GET /accounts`：所有口座の一覧を取得します。
+- `POST /accounts`：口座を追加します。
+- `PATCH /accounts/{id}`：所有口座の名義を変更します。支店名・口座番号は変更できません。
+- `GET /accounts/resolve?id=…`：口座ID、KokoAuth IDなどから送金先を解決します。支店名と口座番号での指定も可能です。
+
+詳しいフィールドは [口座APIの仕様](../postman/specs/bank-accounts.openapi.yaml) と [複数口座ガイド](../MULTIPLE-ACCOUNTS.md) を参照してください。
+
+通常の送金例：
+
+```http
+POST /transaction
+Content-Type: application/json
+
+{
+  "senderId": "<自分の口座ID>",
+  "recipientId": "<送金先の口座ID>",
+  "amount": "100",
+  "memo": "お礼"
+}
+```
+
+`amount` は小数の精度を保つため文字列で指定できます。通常の送金は呼び出すたびに実行され、同じリクエストを再送した際の重複排除はありません。料金の支払いに使う場合は、次の支払いAPIを利用してください。
+
+## アプリを登録する
+
+登録は銀行の運営者が行います。新しいアプリごとに専用BOT口座とAPIキーが作られます。
+
+```sh
+node scripts/create-game-application.mjs \
+  '季節大会' \
+  'https://example.com/payment-return' \
+  '/private/seasonal-application.json' \
+  --reference-param reference \
+  --enable-bonus
+```
+
+キーは指定ファイルに保存し、標準出力には出しません。既存ファイルは上書きしません。新しいアプリの戻り先パラメーターは `reference` が既定値です。`--reference-param` では英字で始まる英数字・`_`・`-`の名前を32文字まで指定できます。
+
+`--enable-bonus` を付けると追加報酬を許可します。旧オプション `--pair-bonus` も利用できます。参加額の既定上限は10,000、基本報酬の既定上限は100,000です。登録内容は `GET /payments/application` で確認できます。
+
+既存アプリの戻り先はマイグレーション後も `challenge` を使います。既存の支払いURL・アプリキー・口座は変更しません。
+
+## 支払いを作成する
+
+```http
+POST /payments
+Authorization: Bearer <アプリ用APIキー>
+Content-Type: application/json
+
+{
+  "reference": "cfec77cb-665b-4e64-bb53-a9cf225413ac",
+  "payerAuthId": "<KokoAuth ID>",
+  "title": "季節大会 エントリー",
+  "description": "1回分の参加費です。報酬は大会終了後に精算します。",
+  "stake": 100,
+  "rewardLimit": 500,
+  "bonusPercent": 0
+}
+```
+
+| フィールド | 条件 |
+| --- | --- |
+| `reference` | サービスが発行するUUID v4。同じ利用の再送には同じ値を使います。 |
+| `payerAuthId` | 支払う本人のKokoAuth ID。 |
+| `title` | 任意。1〜120 Unicode文字、1行。省略した旧形式では登録済みアプリ名を表示します。 |
+| `description` | 任意。最大2,000 Unicode文字。改行可能なプレーンテキスト。 |
+| `stake` | 1以上の整数。アプリの参加額上限以下。 |
+| `rewardLimit` | `stake` 以上、アプリの基本報酬上限以下の整数。 |
+| `bonusPercent` | 0・1・5・25。省略時0。アプリが許可した上限を超える値は使えません。 |
+
+名前と説明は前後の空白を除き、改行コードをLFへ統一します。空の説明は `null` として保存します。制御文字は拒否しますが、説明の改行とタブは使用できます。タイトルでは改行・タブも拒否します。HTML・Markdownとして実行しません。
+
+`applicationId` と `reference` の組み合わせは一意です。再送では同じ支払いを返し、利用者・金額・報酬条件・タイトル・説明を変更すると409を返します。支払った後から説明だけ差し替えることもできません。
+
+レスポンスの `id` が銀行の支払いIDです。サービスの `reference` とは別です。利用者には次の画面を開いてもらいます。
+
+```text
+https://zoubank.resonite.love/payment?id=<銀行の支払いID>
+```
+
+## 本人の承認と開始
+
+支払い画面は `GET /payments/{id}` で条件を読み込みます。本人が口座を選んで支払うと、銀行が `POST /payments/{id}/approve` を呼びます。
+
+```json
+{ "accountId": "<支払いに使う所有口座ID>" }
+```
+
+承認には本人の銀行セッションと、銀行のOriginが必要です。この時点で参加費を引き落とします。アプリ用キーで本人の承認を代行することはできません。
+
+利用者がサービスへ戻ると、登録済みの戻り先URLに `reference` が付きます。URLへのアクセスを支払い完了の証拠にせず、サービスのサーバーから `GET /payments/{id}` で `PAID` を確認し、`POST /payments/{id}/start` を呼んでください。
+
+```text
+PENDING → PAID → STARTED → SETTLED
+   └→ CANCELLED     └→ REFUNDED
+           PAID ─────→ REFUNDED
+```
+
+支払い依頼の有効期限は15分です。期限切れは承認できません。銀行は利用開始を自動処理せず、支払い完了Webhookも提供していません。
+
+## 報酬の精算・取り消し・返金
+
+```http
+POST /payments/{id}/settle
+Authorization: Bearer <アプリ用APIキー>
+Content-Type: application/json
+
+{ "amount": 200, "bonusCount": 0 }
+```
+
+`amount` は0以上、作成時の `rewardLimit` 以下の整数です。報酬の受取先は参加費を支払った口座に固定されています。受取先の指定や、別の口座への変更はできません。
+
+追加報酬を使う場合、1単位の額は次のとおりです。
+
+| `bonusPercent` | 1単位の額 |
+| --- | --- |
+| 0 | 追加報酬なし。`bonusCount` は0のみ。 |
+| 1 / 5 | `floor(stake × bonusPercent / 100)` |
+| 25 | `stake / 4`。旧方式との互換性のため小数0.25刻みを許可。 |
+
+最終入金額は `amount + 1単位の額 × bonusCount` です。単位の意味や結果の検証は連携サービスが担当します。追加報酬は基本報酬の上限と別枠で、銀行は回数上限を設けません。`bonusCount` は0〜2,147,483,647の整数です。精算の再送では、同じ `amount` と `bonusCount` を送ってください。
+
+- `POST /payments/{id}/cancel`：未払いの依頼を取り消します。既に支払い済みなら現在の状態を返します。
+- `POST /payments/{id}/refund`：支払い済み・開始済みの依頼を返金します。元の支払額だけを、元の口座へ返します。
+
+各処理は支払い行と口座行をロックし、送金と状態更新を同じDBトランザクションで行います。精算と返金は排他的です。通信が途切れたときは同じIDで状態を確認し、同じ内容で再送してください。
+
+## エラー
+
+| HTTP | 主な理由 |
+| --- | --- |
+| 400 | 値が不正、金額上限超過、口座残高不足。 |
+| 401 | 未ログイン、無効なキー、停止されたアプリ。 |
+| 403 | 承認要求のOriginが銀行と一致しない。 |
+| 404 | 支払いが存在しない、またはその利用者・アプリのものではない。 |
+| 409 | 同じ参照IDへの条件変更、期限切れ、状態遷移の競合。 |
+
+## 互換性と検証
+
+`/game-payments` は `/payments` と同じ処理です。`/game-payment?id=…` も共通の支払い画面を表示します。内部テーブル名 `GameApplication` / `GamePayment` は既存のままです。過去の取引履歴や精算額は書き換えません。
+
+- [支払いAPI OpenAPI](../postman/specs/game-payments.openapi.yaml)
+- [ログインAPI OpenAPI](../postman/specs/bank-login.openapi.yaml)
+- [口座API OpenAPI](../postman/specs/bank-accounts.openapi.yaml)
+- [再実行できるHTTPテスト](../postman/collections/game-payments-smoke)
+
+テストは `bank_games_test_v6` と `bubble_test_v6` の専用DBで実行します。`test/game-payments.test.cjs` は所有権・競合・重複実行・旧条件の互換性を、`test/game-worker.test.cjs` は実際の銀行HTTPとMisskeyワーカーの再起動・復旧を検証します。
+
+銀行フロントエンドの仕様ファイルは、フロントエンド側で `npm run docs:sync -- <このバックエンドのパス>` を実行すると `/docs` 用にコピーできます。元ファイルはこのリポジトリの `postman/specs/` です。
+
+## 更新時の順序
+
+1. DBをバックアップし、銀行側の追加マイグレーションを適用します。
+2. 銀行バックエンドを更新します。旧APIと新APIの両方を受け付ける状態にします。
+3. 銀行フロントエンドを更新します。新しい `/payment` と旧 `/game-payment` は同じ画面を使います。
+4. 連携サービスを更新します。バブルチャレンジは、新規依頼にだけタイトルと説明を付け、既存の依頼には後から追加しません。
+
+マイグレーションは既存アプリの戻り先パラメーターを `challenge` に保ち、新規アプリの既定値だけを `reference` にします。既存の支払い名・説明はNULLのまま残し、表示時にアプリ名を補います。過去の取引名・金額・承認状態は変更しません。

@@ -24,7 +24,7 @@ test('real bank HTTP and worker recover one paid game without duplicate money', 
   const secret = randomBytes(48).toString('base64url');
   const owner = await users.upsertUserByAuthIdentity('worker-fixture', null, '連携テスト');
   const bot = await db.user.create({ data: { role: 'BOT', accountName: 'worker test', branchName: '試験', accountNumber: String(Date.now()).slice(-7) } });
-  const app = await db.gameApplication.create({ data: { name: 'worker test', walletId: bot.id, returnUrl: 'http://localhost:3200/bubble-challenge', maxBonusPercent: 25, apiKeyHash: createHash('sha256').update(key).digest('hex') } });
+  const app = await db.gameApplication.create({ data: { name: 'worker test', walletId: bot.id, returnUrl: 'http://localhost:3200/bubble-challenge', referenceParameter: 'challenge', maxBonusPercent: 25, apiKeyHash: createHash('sha256').update(key).digest('hex') } });
   await db.user.update({ where: { id: owner.id }, data: { balance: 3000 } });
   await sql.query('DELETE FROM bubble_game_session');
   await sql.query(`INSERT INTO meta (id) VALUES ('bubble-test') ON CONFLICT DO NOTHING`);
@@ -86,6 +86,9 @@ test('real bank HTTP and worker recover one paid game without duplicate money', 
     const pending = await command({ action: 'create', authId: 'worker-fixture', stake: 100 });
     assert.equal(pending.phase, 'pending');
     const payment = await db.gamePayment.findFirstOrThrow({ where: { applicationId: app.id, reference: pending.id } });
+    assert.equal(payment.title, 'バブルチャレンジ (NORMAL)');
+    assert.match(payment.description, /最初に触れたバブル/);
+    assert.equal(new URL(pending.paymentUrl).pathname, '/payment');
     await Promise.all([service.approve(payment.id, owner.id, {}), service.approve(payment.id, owner.id, {})]);
     const playing = await command({ action: 'resume', id: pending.id });
     assert.equal(playing.phase, 'playing');
@@ -126,6 +129,19 @@ test('real bank HTTP and worker recover one paid game without duplicate money', 
     const saved = (await sql.query('SELECT active,data FROM bubble_game_session WHERE id=$1', [pending.id])).rows[0];
     assert.equal(saved.active, false);
     assert.equal(saved.data.apiKey, '');
+    assert.equal(saved.data.paymentTitle, payment.title);
+    // Recover an old worker's ambiguous create without adding new immutable metadata.
+    const legacy = await command({ action: 'create', authId: 'worker-fixture', stake: 100 });
+    const legacyPayment = await db.gamePayment.findFirstOrThrow({ where: { reference: legacy.id } });
+    await stop(worker);
+    await db.gamePayment.update({ where: { id: legacyPayment.id }, data: { title: null, description: null } });
+    await sql.query(`UPDATE bubble_game_session SET data=jsonb_set(data-'paymentTitle'-'paymentDescription','{paymentId}','null'::jsonb) WHERE id=$1`, [legacy.id]);
+    await startWorker();
+    const legacyRecovered = await command({ action: 'resume', id: legacy.id });
+    assert.equal(new URL(legacyRecovered.paymentUrl).pathname, '/game-payment');
+    assert.equal(await db.gamePayment.count({ where: { reference: legacy.id } }), 1);
+    await service.transition(legacyPayment.id, app, 'cancel');
+    assert.equal((await command({ action: 'poll', id: legacy.id })).phase, 'expired');
     // A paid entry abandoned before returning to the game is refunded after recovery.
     const abandoned = await command({ action: 'create', authId: 'worker-fixture', stake: 200 });
     const abandonedPayment = await db.gamePayment.findFirstOrThrow({ where: { reference: abandoned.id } });

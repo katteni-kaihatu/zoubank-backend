@@ -20,12 +20,49 @@ test('game payments preserve ownership and exactly-once money movement', async t
   const stranger = await users.upsertUserByAuthIdentity('game-stranger', null, '別の利用者');
   const bot = await db.user.create({ data: { role: 'BOT', branchName: 'ゲーム', accountNumber: '1000000' } });
   const key = randomBytes(48).toString('base64url');
-  const app = await db.gameApplication.create({ data: { name: 'GridSpace test', walletId: bot.id, returnUrl: 'https://misskey.example/bubble-challenge', apiKeyHash: createHash('sha256').update(key).digest('hex') } });
+  const app = await db.gameApplication.create({ data: { name: 'GridSpace test', walletId: bot.id, returnUrl: 'https://misskey.example/bubble-challenge', referenceParameter: 'challenge', apiKeyHash: createHash('sha256').update(key).digest('hex') } });
   const otherApp = await db.gameApplication.create({ data: { name: 'Another game', walletId: bot.id, returnUrl: 'https://other.example/', apiKeyHash: 'other-key' } });
   const make = (overrides = {}) => service.create(app, { reference: randomUUID(), payerAuthId: 'game-owner', stake: 200, rewardLimit: 1020, ...overrides });
   const balance = async id => Number((await db.user.findUniqueOrThrow({ where: { id } })).balance);
   try {
     await db.user.update({ where: { id: owner.id }, data: { balance: 5000 } });
+    await t.test('legacy intents retain their callback and use the registered service name', async () => {
+      const payment = await make();
+      assert.equal(payment.title, app.name);
+      assert.equal(payment.description, null);
+      assert.equal(new URL(payment.returnUrl).searchParams.get('challenge'), payment.reference);
+      assert.equal(new URL(payment.returnUrl).searchParams.has('reference'), false);
+    });
+    await t.test('new applications default to a generic callback parameter', async () => {
+      const payment = await service.create(otherApp, { reference: randomUUID(), payerAuthId: 'game-owner', stake: 100, rewardLimit: 100 });
+      assert.equal(new URL(payment.returnUrl).searchParams.get('reference'), payment.reference);
+      assert.equal(new URL(payment.returnUrl).searchParams.has('challenge'), false);
+    });
+    await t.test('payment titles and descriptions are immutable and used in the ledger', async () => {
+      const input = { reference: randomUUID(), title: '  季節大会 エントリー  ', description: '参加条件\r\n参加は1回です。' };
+      const payment = await make(input);
+      assert.equal(payment.title, '季節大会 エントリー');
+      assert.equal(payment.description, '参加条件\n参加は1回です。');
+      assert.equal((await make({ ...input, title: payment.title, description: payment.description })).id, payment.id);
+      await assert.rejects(make({ ...input, title: '別の支払い' }), { status: 409 });
+      await assert.rejects(make({ ...input, description: '変更後の条件' }), { status: 409 });
+      await service.approve(payment.id, owner.id, {});
+      const ledger = await db.transaction.findFirstOrThrow({ where: { senderUserId: owner.id }, orderBy: { id: 'desc' } });
+      assert.equal(ledger.externalData.memo, '季節大会 エントリー 参加費');
+      await service.transition(payment.id, app, 'refund');
+      assert.equal(await balance(owner.id), 5000);
+    });
+    await t.test('metadata rejects oversized or hidden controls and accepts Unicode titles', async () => {
+      for (const title of ['', ' ', 'line\nbreak', 'tab\tname', '\u0000', 'hidden\u0085control', 'line\u2028break', 'あ'.repeat(121), null, 42]) {
+        await assert.rejects(make({ title }), { status: 400 });
+      }
+      for (const description of ['x'.repeat(2001), 'hidden\u0007control', 'hidden\u0085control', null, 42]) {
+        await assert.rejects(make({ description }), { status: 400 });
+      }
+      const payment = await make({ title: '🎮'.repeat(120), description: 'x'.repeat(2000) });
+      assert.equal(Array.from(payment.title).length, 120);
+      assert.equal((await make({ description: ' ' })).description, null);
+    });
     await t.test('pair bonuses require explicit application permission and retain immutable terms', async () => {
       await assert.rejects(make({ bonusPercent: 25 }), { status: 400 });
       const bonusApp = await db.gameApplication.update({ where: { id: app.id }, data: { maxBonusPercent: 25 } });

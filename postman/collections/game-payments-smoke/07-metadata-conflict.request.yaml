@@ -1,0 +1,17 @@
+$kind: http-request
+name: Reject changing payment terms
+order: 2500
+method: POST
+url: '{{baseUrl}}/payments'
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: '{"reference":"{{reference}}","payerAuthId":"{{payerAuthId}}","stake":100,"rewardLimit":500,"bonusPercent":1,"title":"Different payment","description":"One entry. Rewards are settled after the event."}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Payment title is immutable across both API routes', () => {
+        pm.response.to.have.status(409);
+      });

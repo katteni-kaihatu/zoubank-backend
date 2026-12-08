@@ -13,6 +13,20 @@ import { UserService } from '../user/user.service';
 
 type PaymentWithApp = GamePayment & { application: GameApplication };
 
+function paymentText(value: unknown, limit: number, singleLine = false) {
+  if (value === undefined) return null;
+  if (typeof value !== 'string')
+    throw new BadRequestException('Invalid payment text');
+  const text = value.replace(/\r\n?/g, '\n').trim();
+  if (
+    Array.from(text).length > limit ||
+    /\p{Cc}/u.test(text.replace(/[\n\t]/g, '')) ||
+    (singleLine && (!text || /[\n\t\u2028\u2029]/.test(text)))
+  )
+    throw new BadRequestException('Invalid payment text');
+  return text || null;
+}
+
 @Injectable()
 export class GamePaymentService {
   constructor(
@@ -38,11 +52,16 @@ export class GamePaymentService {
 
   describe(payment: PaymentWithApp) {
     const returnUrl = new URL(payment.application.returnUrl);
-    returnUrl.searchParams.set('challenge', payment.reference);
+    returnUrl.searchParams.set(
+      payment.application.referenceParameter,
+      payment.reference,
+    );
     return {
       id: payment.id,
       reference: payment.reference,
       applicationName: payment.application.name,
+      title: payment.title ?? payment.application.name,
+      description: payment.description,
       stake: payment.stake,
       rewardLimit: payment.rewardLimit,
       status: payment.status,
@@ -95,6 +114,8 @@ export class GamePaymentService {
             'stake',
             'rewardLimit',
             'bonusPercent',
+            'title',
+            'description',
           ].includes(k),
       ) ||
       typeof data.reference !== 'string' ||
@@ -120,6 +141,8 @@ export class GamePaymentService {
       stake: data.stake as number,
       rewardLimit: data.rewardLimit as number,
       bonusPercent: (data.bonusPercent ?? 0) as number,
+      title: paymentText(data.title, 120, true),
+      description: paymentText(data.description, 2000),
     };
     const payment = await this.db.gamePayment
       .upsert({
@@ -158,7 +181,9 @@ export class GamePaymentService {
       payment.payerAuthId !== input.payerAuthId ||
       payment.stake !== input.stake ||
       payment.rewardLimit !== input.rewardLimit ||
-      payment.bonusPercent !== input.bonusPercent
+      payment.bonusPercent !== input.bonusPercent ||
+      payment.title !== input.title ||
+      payment.description !== input.description
     ) {
       throw new ConflictException('The payment reference is already in use');
     }
@@ -177,7 +202,7 @@ export class GamePaymentService {
 
   private async move(
     tx: Prisma.TransactionClient,
-    payment: GamePayment,
+    payment: PaymentWithApp,
     senderId: string,
     recipientId: string,
     amount: number,
@@ -213,7 +238,7 @@ export class GamePaymentService {
         recipientUserId: recipientId,
         amount,
         externalData: {
-          memo: `バブルチャレンジ ${kind}`,
+          memo: `${payment.title ?? payment.application.name} ${kind}`,
           customData: {
             gamePaymentId: payment.id,
             reference: payment.reference,
@@ -323,10 +348,9 @@ export class GamePaymentService {
           (bonusCount > 0 && payment.bonusPercent === 0)
         )
           throw new BadRequestException('Invalid reward');
-        const unit =
-          [1, 5].includes(payment.bonusPercent)
-            ? Math.floor((payment.stake * payment.bonusPercent) / 100)
-            : (payment.stake * payment.bonusPercent) / 100;
+        const unit = [1, 5].includes(payment.bonusPercent)
+          ? Math.floor((payment.stake * payment.bonusPercent) / 100)
+          : (payment.stake * payment.bonusPercent) / 100;
         const total = amount! + unit * bonusCount;
         if (!Number.isSafeInteger(total * 4))
           throw new BadRequestException('Invalid reward');

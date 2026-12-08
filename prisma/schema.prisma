@@ -79,6 +79,7 @@ model GameApplication {
   walletId String
   wallet User @relation(fields: [walletId], references: [id], onDelete: Restrict)
   returnUrl String
+  referenceParameter String @default("reference") @db.VarChar(32)
   enabled Boolean @default(true)
   maxStake Int @default(10000)
   maxReward Int @default(100000)
@@ -97,6 +98,8 @@ model GamePayment {
   payer User? @relation(fields: [payerId], references: [id], onDelete: Restrict)
   stake Int
   rewardLimit Int
+  title String? @db.VarChar(120)
+  description String? @db.VarChar(2000)
   status String @default("PENDING")
   payout Decimal?
   bonusPercent Int @default(0)

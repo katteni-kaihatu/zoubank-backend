@@ -13,7 +13,7 @@ import {
 import { SessionData } from 'express-session';
 import { GamePaymentService } from './game-payment.service';
 
-@Controller('game-payments')
+@Controller(['payments', 'game-payments'])
 export class GamePaymentController {
   constructor(private readonly service: GamePaymentService) {}
 
@@ -27,6 +27,8 @@ export class GamePaymentController {
       maxStake: app.maxStake,
       maxReward: app.maxReward,
       maxBonusPercent: app.maxBonusPercent,
+      returnUrl: app.returnUrl,
+      referenceParameter: app.referenceParameter,
     };
   }
 

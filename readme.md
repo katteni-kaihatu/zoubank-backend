@@ -1,29 +1,29 @@
-# ZouBank
+# 🐘銀行
 
-Resonite向けのシンプルな銀行システム
+KokoAuthでログインして使う、コミュニティ向けのポイント銀行です。複数口座、送金、連携サービスの支払い承認と報酬の精算に対応しています。
 
-## Userの区別
+## ドキュメント
 
-`User` 一般ユーザー  
-`Bot` お金を生み出せるが、送金元は自分  
-`Admin` すべてができる。他人の口座にアクセスできる。
+- [APIと支払い連携のガイド](docs/API.md)
+- [支払いAPIのOpenAPI仕様](postman/specs/game-payments.openapi.yaml)
+- [複数口座と送金先](MULTIPLE-ACCOUNTS.md)
+- [ローカル開発](DEVELOPMENT.md)
 
-## 起動
-```bash
-npm i
-npx prisma migrate dev
+銀行サイトの `/docs` にも、認証・送金・支払い連携の使い方を用意しています。
+
+## 開発
+
+Node.jsのバージョンは `package.json` のVolta設定に従います。DBとRedisの起動、環境変数、KokoAuthの接続先は [DEVELOPMENT.md](DEVELOPMENT.md) を参照してください。
+
+```sh
+npm ci
+npx prisma generate
+npx prisma migrate deploy
 npm run start:dev
 ```
 
-```bash
-# docker
-docker compose up -d db redis
-```
+## 口座の役割
 
-## 環境変数
-
-DATABSE_URL=postgresql://postgres:postgres@localhost:5432/postgres  
-REDIS_URL=redis://localhost:6379  
-SESSION_SECRET=secret // なんでもいい  
-ADMIN_API_TOKEN=token // なんでもいい ADMINユーザのAPI　Token  
-APP_AUDIENCE=http://localhost:3001 // デバッグのフロントエンドのURL  
+- `USER`：所有する口座の残高から送金します。
+- `BOT`：自分の口座を送金元としてポイントを発行できます。
+- `ADMIN`：管理操作を行えます。外部サービスには管理者キーではなく、登録したアプリの専用キーを使います。
