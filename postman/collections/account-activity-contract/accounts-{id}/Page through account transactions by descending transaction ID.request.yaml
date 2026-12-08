@@ -1,0 +1,19 @@
+$kind: http-request
+name: First transaction page
+url: '{{baseUrl}}/accounts/activity-child/transactions?direction=all&limit=20'
+method: GET
+headers:
+  X-Test-Actor: activity-owner
+order: 2000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('first page succeeds', () => pm.response.to.have.status(200));
+      const data = pm.response.json();
+      pm.test('only requested page returned', () => {
+        pm.expect(data.transactions.length).to.eql(20);
+        pm.expect(data.nextCursor).to.eql(data.transactions[19].id);
+        for (let i = 1; i < data.transactions.length; i++) pm.expect(data.transactions[i].id).to.be.below(data.transactions[i - 1].id);
+      });
+      pm.collectionVariables.set('cursor', String(data.nextCursor));

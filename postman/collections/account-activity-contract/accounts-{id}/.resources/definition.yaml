@@ -1,0 +1,3 @@
+$kind: collection
+name: accounts/{id}
+order: 1000

@@ -1,0 +1,21 @@
+$kind: http-request
+name: All-time server aggregation
+url: '{{baseUrl}}/accounts/activity-child/activity?period=all'
+method: GET
+headers:
+  X-Test-Actor: activity-owner
+order: 1000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('authenticated aggregate succeeds', () => pm.response.to.have.status(200));
+      const data = pm.response.json();
+      pm.test('all entries included in bounded output', () => {
+        pm.expect(data.count).to.eql(2000);
+        pm.expect(data.buckets.length).to.be.below(182);
+        pm.expect(data.granularity).to.eql('month');
+        pm.expect(data.incoming).to.eql('20');
+        pm.expect(data.buckets[data.buckets.length - 1].balance).to.eql('20');
+      });
+      pm.test('no raw history', () => pm.expect(data).not.to.have.property('incomingTransfers'));

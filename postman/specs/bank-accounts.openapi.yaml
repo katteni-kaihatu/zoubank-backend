@@ -93,6 +93,11 @@ paths:
       summary: Read an owned account and its transaction history
       description: An account API key with account:read can read only its exact account ID.
       security: [{ bankSession: [] }, { accountApiKey: [] }]
+      parameters:
+        - in: query
+          name: includeHistory
+          schema: { type: boolean, default: true }
+          description: Set false to omit both transfer arrays. The default preserves existing clients.
       responses:
         '200':
           description: Account plus incomingTransfers and outgoingTransfers; secret hashes excluded recursively

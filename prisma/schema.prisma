@@ -120,6 +120,10 @@ model Transaction {
 
   @@index([senderUserId])
   @@index([recipientUserId])
+  @@index([senderUserId, id])
+  @@index([recipientUserId, id])
+  @@index([senderUserId, createdAt])
+  @@index([recipientUserId, createdAt])
 }
 
 model GameApplication {

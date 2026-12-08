@@ -92,7 +92,7 @@ export class UserService {
     }
   }
 
-  async getUserById(id: string | null) {
+  async getUserById(id: string | null, includeHistory = true) {
     const alias = id
       ? await this.prismaService.userAlias.findUnique({
           where: { key: `wallet:${id}` },
@@ -100,7 +100,7 @@ export class UserService {
       : null;
     const user = await this.prismaService.user.findUnique({
       where: { id: alias?.userId ?? id ?? '' },
-      include: historyInclude,
+      include: includeHistory ? historyInclude : undefined,
     });
     return user ? safeWallet(user) : null;
   }
@@ -197,7 +197,7 @@ export class UserService {
     return current ?? this.createUser({ resoniteUserId });
   }
   async ownerFor(actorId: string) {
-    const user = await this.getUserById(actorId);
+    const user = await this.getUserById(actorId, false);
     if (!user) throw new NotFoundException('Account not found');
     return user.ownerId ?? user.id;
   }
@@ -211,9 +211,9 @@ export class UserService {
       .sort((a, b) => Number(b.id === ownerId) - Number(a.id === ownerId))
       .map(safeWallet);
   }
-  async getOwnedAccount(actorId: string, id: string) {
+  async getOwnedAccount(actorId: string, id: string, includeHistory = true) {
     const ownerId = await this.ownerFor(actorId);
-    const user = await this.getUserById(id);
+    const user = await this.getUserById(id, includeHistory);
     if (!user || (user.id !== ownerId && user.ownerId !== ownerId))
       throw new NotFoundException('Account not found');
     return user;

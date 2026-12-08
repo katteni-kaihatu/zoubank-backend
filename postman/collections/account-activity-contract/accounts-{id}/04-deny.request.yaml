@@ -1,0 +1,11 @@
+$kind: http-request
+name: Reject another owner
+order: 4000
+method: GET
+url: '{{baseUrl}}/accounts/activity-child/activity'
+headers:
+  X-Test-Actor: activity-other
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: pm.test('ownership enforced', () => pm.response.to.have.status(404));

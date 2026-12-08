@@ -1,0 +1,9 @@
+$kind: http-request
+name: Reject anonymous caller
+order: 5000
+method: GET
+url: '{{baseUrl}}/accounts/activity-child/transactions'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: pm.test('session required', () => pm.response.to.have.status(401));

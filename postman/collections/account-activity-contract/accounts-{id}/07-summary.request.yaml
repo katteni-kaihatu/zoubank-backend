@@ -1,0 +1,16 @@
+$kind: http-request
+name: Account summary without history
+order: 7000
+method: GET
+url: '{{baseUrl}}/accounts/activity-child?includeHistory=false'
+headers:
+  X-Test-Actor: activity-owner
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('summary excludes transfer arrays', () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json()).not.to.have.property('incomingTransfers');
+        pm.expect(pm.response.json()).not.to.have.property('outgoingTransfers');
+      });

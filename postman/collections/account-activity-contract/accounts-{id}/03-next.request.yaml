@@ -1,0 +1,17 @@
+$kind: http-request
+name: Read next page
+order: 3000
+method: GET
+url: '{{baseUrl}}/accounts/activity-child/transactions?cursor={{cursor}}&limit=20'
+headers:
+  X-Test-Actor: activity-owner
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('next page succeeds without overlapping prior page', () => {
+        pm.response.to.have.status(200);
+        const data = pm.response.json();
+        pm.expect(data.transactions.length).to.eql(20);
+        data.transactions.forEach(row => pm.expect(row.id).to.be.below(Number(pm.collectionVariables.get('cursor'))));
+      });

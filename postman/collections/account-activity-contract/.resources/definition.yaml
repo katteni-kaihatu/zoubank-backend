@@ -1,0 +1,5 @@
+$kind: collection
+name: Account activity local regression
+description: Generated from account-activity.openapi.yaml, configured for test/account-activity.test.cjs fixtures only.
+variables:
+  baseUrl: http://127.0.0.1:53453

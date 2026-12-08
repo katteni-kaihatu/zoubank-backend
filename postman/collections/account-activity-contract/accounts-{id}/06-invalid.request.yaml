@@ -1,0 +1,11 @@
+$kind: http-request
+name: Reject unbounded page
+order: 6000
+method: GET
+url: '{{baseUrl}}/accounts/activity-child/transactions?limit=101'
+headers:
+  X-Test-Actor: activity-owner
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: pm.test('bounded page size', () => pm.response.to.have.status(400));

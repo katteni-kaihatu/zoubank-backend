@@ -1,5 +1,6 @@
 import {
   Body,
+  BadRequestException,
   Controller,
   Get,
   Headers,
@@ -50,10 +51,24 @@ export class AccountsController {
     @Session() session: SessionData,
     @Param('id') id: string,
     @Headers('authorization') authorization?: string,
+    @Query('includeHistory') includeHistory?: string,
   ) {
+    if (
+      includeHistory !== undefined &&
+      !['true', 'false'].includes(includeHistory)
+    )
+      throw new BadRequestException('Invalid includeHistory');
     if (!session.user?.id && authorization)
-      return this.keys.readAccount(authorization, id);
-    return this.users.getOwnedAccount(this.owner(session), id);
+      return this.keys.readAccount(
+        authorization,
+        id,
+        includeHistory !== 'false',
+      );
+    return this.users.getOwnedAccount(
+      this.owner(session),
+      id,
+      includeHistory !== 'false',
+    );
   }
   @Patch('/:id')
   update(

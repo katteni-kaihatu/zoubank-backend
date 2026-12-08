@@ -140,10 +140,14 @@ export class ApiKeyService {
     return { keyId: key.id, account: key.account };
   }
 
-  async readAccount(header: string | undefined, id?: string) {
+  async readAccount(
+    header: string | undefined,
+    id?: string,
+    includeHistory = true,
+  ) {
     const { account } = await this.authenticate(header, 'account:read');
     if (id !== undefined && id !== account.id)
       throw new NotFoundException('Account not found');
-    return this.users.getUserById(account.id);
+    return this.users.getUserById(account.id, includeHistory);
   }
 }

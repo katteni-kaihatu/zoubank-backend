@@ -1,0 +1,143 @@
+openapi: 3.0.3
+info:
+  title: Zoubank account activity
+  version: 1.0.0
+  description: |
+    Read-only activity for owned accounts. A session can access its main and owned
+    accounts. An account:read API key can access its exact account only.
+    Decimal amounts are strings. Balances are reconstructed from current balance
+    and ledger effects in one repeatable-read database snapshot. USER cashflow
+    excludes issued/burned amounts; BOT cashflow shows gross receipts and payouts,
+    excludes BURN debits, and reports refunds separately. Original entries remain.
+servers:
+  - url: http://127.0.0.1:53453
+security:
+  - bankSession: []
+  - accountApiKey: []
+paths:
+  /accounts/{id}/activity:
+    get:
+      operationId: accountActivity
+      summary: Get server-aggregated balances and cashflow
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - in: query
+          name: period
+          schema: { type: string, enum: ['7', '30', '90', month, all], default: '30' }
+          description: month is the current calendar month in Japan time
+      responses:
+        '200':
+          description: |
+            Japan calendar periods ending today. All starts at the earlier of account
+            creation and the first transaction. At most 181 buckets: daily through
+            180 days, seven-day buckets through 1260 days, then calendar-month
+            buckets (grouped months for very long histories). Empty buckets carry
+            the previous balance. Latest bucket ends at asOf. Peers are the top four
+            by transaction count, with ID as the tie breaker.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Activity' }
+        '400': { description: Invalid query }
+        '401': { description: Authentication required }
+        '403': { description: API key lacks account:read }
+        '404': { description: Account absent or not owned }
+  /accounts/{id}/transactions:
+    get:
+      operationId: accountTransactions
+      summary: Page through account transactions by descending transaction ID
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - { in: query, name: direction, schema: { type: string, enum: [all, incoming, outgoing], default: all } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { in: query, name: cursor, schema: { type: integer, minimum: 1, maximum: 2147483647 }, description: Exclusive upper transaction ID from nextCursor. Newer inserts do not repeat rows. }
+      responses:
+        '200':
+          description: At most limit rows with safe counterparty fields; nextCursor is null at the end
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [transactions, nextCursor]
+                properties:
+                  transactions:
+                    type: array
+                    maxItems: 100
+                    items: { $ref: '#/components/schemas/Transaction' }
+                  nextCursor: { type: integer, nullable: true }
+        '400': { description: Invalid query }
+        '401': { description: Authentication required }
+        '403': { description: API key lacks account:read }
+        '404': { description: Account absent or not owned }
+components:
+  securitySchemes:
+    bankSession: { type: apiKey, in: cookie, name: zoubank-session }
+    accountApiKey: { type: http, scheme: bearer }
+  schemas:
+    AccountAddress:
+      type: object
+      required: [id, accountName, branchName, accountNumber]
+      properties:
+        id: { type: string }
+        accountName: { type: string, nullable: true }
+        displayName: { type: string, nullable: true }
+        branchName: { type: string }
+        accountNumber: { type: string }
+        resoniteUserId: { type: string, nullable: true }
+    Transaction:
+      type: object
+      required: [id, amount, createdAt, senderUserId, recipientUserId, sender, recipient, kind, issuedAmount, burnedAmount, externalData]
+      properties:
+        id: { type: integer, minimum: 1 }
+        amount: { $ref: '#/components/schemas/Amount' }
+        createdAt: { type: string, format: date-time }
+        senderUserId: { type: string, nullable: true }
+        recipientUserId: { type: string, nullable: true }
+        sender: { allOf: [{ $ref: '#/components/schemas/AccountAddress' }], nullable: true }
+        recipient: { allOf: [{ $ref: '#/components/schemas/AccountAddress' }], nullable: true }
+        kind: { type: string, enum: [TRANSFER, REFUND, BURN] }
+        issuedAmount: { $ref: '#/components/schemas/Amount' }
+        burnedAmount: { $ref: '#/components/schemas/Amount' }
+        externalData: { type: object }
+    Amount: { type: string, pattern: '^-?[0-9]+(\.[0-9]+)?$' }
+    Bucket:
+      type: object
+      required: [date, endDate, balance, incoming, outgoing, count]
+      properties:
+        date: { type: string, format: date }
+        endDate: { type: string, format: date }
+        balance: { $ref: '#/components/schemas/Amount' }
+        incoming: { $ref: '#/components/schemas/Amount' }
+        outgoing: { $ref: '#/components/schemas/Amount' }
+        count: { type: integer }
+    Activity:
+      type: object
+      required: [asOf, startDate, endDate, granularity, step, buckets, openingBalance, closingBalance, incoming, outgoing, net, refunded, burned, paid, paidCount, count, peers]
+      properties:
+        asOf: { type: string, format: date-time }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        granularity: { type: string, enum: [day, week, month] }
+        step: { type: integer, minimum: 1, description: Days for day/week buckets; months for month buckets }
+        buckets: { type: array, maxItems: 181, items: { $ref: '#/components/schemas/Bucket' } }
+        openingBalance: { $ref: '#/components/schemas/Amount' }
+        closingBalance: { $ref: '#/components/schemas/Amount' }
+        incoming: { $ref: '#/components/schemas/Amount' }
+        outgoing: { $ref: '#/components/schemas/Amount' }
+        net: { $ref: '#/components/schemas/Amount' }
+        refunded: { $ref: '#/components/schemas/Amount' }
+        burned: { $ref: '#/components/schemas/Amount' }
+        paid: { $ref: '#/components/schemas/Amount', description: Gross outgoing amount excluding refunds and BURN entries }
+        paidCount: { type: integer }
+        count: { type: integer }
+        peers:
+          type: array
+          maxItems: 4
+          items:
+            type: object
+            required: [id, account, count, incoming, outgoing]
+            properties:
+              id: { type: string }
+              account: { $ref: '#/components/schemas/AccountAddress' }
+              count: { type: integer }
+              incoming: { $ref: '#/components/schemas/Amount' }
+              outgoing: { $ref: '#/components/schemas/Amount' }

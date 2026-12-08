@@ -21,6 +21,8 @@ import { BankAdminService } from './admin/bank-admin.service';
 import { BankAdminController } from './admin/bank-admin.controller';
 import { WalletProfileService } from './user/wallet-profile.service';
 import { WalletProfileController } from './user/wallet-profile.controller';
+import { AccountActivityController } from './user/account-activity.controller';
+import { AccountActivityService } from './user/account-activity.service';
 
 @Module({
   imports: [ConfigModule.forRoot()],
@@ -35,6 +37,7 @@ import { WalletProfileController } from './user/wallet-profile.controller';
     AccountAccessController,
     BankAdminController,
     WalletProfileController,
+    AccountActivityController,
   ],
   providers: [
     PrismaService,
@@ -47,6 +50,7 @@ import { WalletProfileController } from './user/wallet-profile.controller';
     ApiKeyService,
     BankAdminService,
     WalletProfileService,
+    AccountActivityService,
   ],
 })
 export class AppModule {}
