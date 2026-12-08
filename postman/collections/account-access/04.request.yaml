@@ -1,0 +1,15 @@
+$kind: http-request
+name: Issue one scoped key
+order: 4000
+method: POST
+url: '{{baseUrl}}/accounts/{{accountId}}/api-keys'
+headers:
+  Cookie: '{{ownerCookie}}'
+  Origin: '{{baseUrl}}'
+body:
+  type: json
+  content: '{"name":"Postman","scopes":["account:read","transfer:write"]}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: const b=pm.response.json();pm.test('key returned once',()=>{pm.response.to.have.status(201);pm.expect(b.secret).match(/^zbk_[A-Za-z0-9_-]{43}$/);pm.expect(b.tokenHash).eq(undefined);});pm.collectionVariables.set('keyId',b.id);pm.collectionVariables.set('keySecret',b.secret);

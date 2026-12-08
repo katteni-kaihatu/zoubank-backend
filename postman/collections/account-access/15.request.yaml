@@ -1,0 +1,12 @@
+$kind: http-request
+name: Owner revokes the key
+order: 15000
+method: DELETE
+url: '{{baseUrl}}/accounts/{{accountId}}/api-keys/{{keyId}}'
+headers:
+  Cookie: '{{ownerCookie}}'
+  Origin: '{{baseUrl}}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('revoked',()=>{pm.response.to.have.status(200);pm.expect(pm.response.json().revokedAt).not.eq(null);});

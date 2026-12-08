@@ -1,0 +1,16 @@
+$kind: http-request
+name: Spend through the account key
+order: 13000
+method: POST
+url: '{{baseUrl}}/transaction'
+headers:
+  Cookie: fixture=none
+  Origin: '{{baseUrl}}'
+  Authorization: Bearer {{keySecret}}
+body:
+  type: json
+  content: '{"recipientId":"{{ownerId}}","amount":"2.5"}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('scoped transfer succeeds',()=>{pm.response.to.have.status(201);pm.expect(Number.isInteger(pm.response.json().transactionId)).eq(true);});

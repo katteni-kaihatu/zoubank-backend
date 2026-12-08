@@ -1,0 +1,13 @@
+$kind: http-request
+name: Read only the key account
+order: 5000
+method: GET
+url: '{{baseUrl}}/accounts'
+headers:
+  Cookie: fixture=none
+  Origin: '{{baseUrl}}'
+  Authorization: Bearer {{keySecret}}
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('one account only',()=>{pm.response.to.have.status(200);pm.expect(pm.response.json().map(x=>x.id)).eql([pm.collectionVariables.get('accountId')]);});

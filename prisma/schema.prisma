@@ -43,10 +43,57 @@ model User {
   aliases UserAlias[]
   gameApplications GameApplication[]
   gamePayments GamePayment[]
+  apiKeys AccountApiKey[]
+  botRequests BotRoleRequest[]
 
   @@index([resoniteUserId])
   @@index([ownerId])
   @@unique([branchName, accountNumber])
+}
+
+model AccountApiKey {
+  id String @id @default(cuid())
+  accountId String
+  account User @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  name String @db.VarChar(80)
+  tokenHash String @unique @db.Char(64)
+  prefix String @db.VarChar(16)
+  scopes String[]
+  createdAt DateTime @default(now())
+  expiresAt DateTime?
+  revokedAt DateTime?
+  lastUsedAt DateTime?
+
+  @@index([accountId, createdAt])
+}
+
+model BotRoleRequest {
+  id String @id @default(cuid())
+  accountId String
+  account User @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  requestedById String
+  reason String @db.VarChar(1000)
+  status String @default("PENDING")
+  createdAt DateTime @default(now())
+  reviewedAt DateTime?
+  reviewedById String?
+  reviewNote String? @db.VarChar(1000)
+
+  @@index([accountId, createdAt])
+  @@index([status, createdAt])
+}
+
+model BankAdminAction {
+  id String @id @default(cuid())
+  actorId String
+  accountId String
+  kind String
+  requestId String? @unique
+  transactionId Int?
+  details Json
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
 }
 
 model UserAlias {

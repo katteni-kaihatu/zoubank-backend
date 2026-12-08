@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Zoubank multiple accounts
-  version: 0.4.1
+  version: 0.5.0
   description: |
     A signed-in owner has one legacy/main wallet and any number of additional wallets.
     Existing wallet IDs, balances, transaction references and legacy API-token behavior remain.
@@ -18,9 +18,11 @@ paths:
     get:
       operationId: listOwnedAccounts
       summary: List the main account first, then all additional accounts
+      description: An account API key with account:read returns only its own account, including its transaction history.
+      security: [{ bankSession: [] }, { accountApiKey: [] }]
       responses:
         '200':
-          description: Only accounts belonging to the signed-in owner, without transaction history
+          description: Owned accounts without transaction history for browser sessions; one account with history for an account API key
           content:
             application/json:
               schema:
@@ -84,6 +86,8 @@ paths:
     get:
       operationId: readOwnedAccount
       summary: Read an owned account and its transaction history
+      description: An account API key with account:read can read only its exact account ID.
+      security: [{ bankSession: [] }, { accountApiKey: [] }]
       responses:
         '200':
           description: Account plus incomingTransfers and outgoingTransfers; secret hashes excluded recursively
@@ -140,6 +144,7 @@ paths:
     post:
       operationId: sendFromOwnedAccount
       summary: Transfer from an owned account, including between the same owner's accounts
+      security: [{ bankSession: [] }, { accountApiKey: [] }]
       description: |
         Supply either recipientId (wallet, koko_<UUID>, legacy UUID or Resonite ID)
         or recipient (branch and number).
@@ -149,6 +154,8 @@ paths:
         concurrent requests cannot overdraw. Transfers to the identical wallet are rejected.
         The response transactionId is the same bank-issued integer as id in both accounts'
         transfer history. It identifies the completed transfer and is not an idempotency key.
+        Account API keys require transfer:write and can debit only their associated account,
+        even if the owner has other accounts or administrator privileges.
       requestBody:
         required: true
         content:
@@ -198,6 +205,7 @@ paths:
 components:
   securitySchemes:
     bankSession: { type: apiKey, in: cookie, name: zoubank-session }
+    accountApiKey: { type: http, scheme: bearer, description: Account-scoped key or existing legacy user API key }
   schemas:
     Name:
       type: string

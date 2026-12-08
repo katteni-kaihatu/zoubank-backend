@@ -1,0 +1,13 @@
+$kind: http-request
+name: Key cannot access administration
+order: 6000
+method: GET
+url: '{{baseUrl}}/admin/accounts'
+headers:
+  Cookie: fixture=none
+  Origin: '{{baseUrl}}'
+  Authorization: Bearer {{keySecret}}
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('browser admin login required',()=>pm.response.to.have.status(401));

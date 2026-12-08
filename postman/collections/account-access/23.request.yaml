@@ -1,0 +1,15 @@
+$kind: http-request
+name: Cross-site key issuance is denied
+order: 23000
+method: POST
+url: '{{baseUrl}}/accounts/{{accountId}}/api-keys'
+headers:
+  Cookie: '{{ownerCookie}}'
+  Origin: https://other.example
+body:
+  type: json
+  content: '{"name":"denied","scopes":["account:read"]}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('Origin mismatch denied',()=>pm.response.to.have.status(403));

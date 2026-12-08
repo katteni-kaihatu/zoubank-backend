@@ -1,0 +1,14 @@
+$kind: http-request
+name: Sign in owner
+order: 2000
+method: POST
+url: '{{baseUrl}}/auth'
+headers:
+  Cookie: fixture=none
+  Origin: '{{baseUrl}}'
+  Authorization: Bearer {{ownerProof}}
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('owner signs in',()=>pm.response.to.have.status(201)); pm.collectionVariables.set('ownerCookie',pm.response.headers.get('set-cookie').split(';')[0]);
+    pm.collectionVariables.set('ownerId',pm.response.json().id);

@@ -1,0 +1,13 @@
+$kind: http-request
+name: Administrator audit is available
+order: 24000
+method: GET
+url: '{{baseUrl}}/admin/actions'
+headers:
+  Cookie: '{{adminCookie}}'
+  Origin: '{{baseUrl}}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('grant and approvals audited',()=>{pm.response.to.have.status(200);const
+    kinds=pm.response.json().map(x=>x.kind);pm.expect(kinds).include('FUND');pm.expect(kinds).include('APPROVE_BOT');pm.expect(kinds).include('DEMOTE_BOT');});

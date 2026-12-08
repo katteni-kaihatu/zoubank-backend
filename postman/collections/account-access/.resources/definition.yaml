@@ -1,0 +1,7 @@
+$kind: collection
+name: Account keys and bank administration
+variables:
+- key: baseUrl
+  value: http://127.0.0.1:3404
+- key: fixtureUrl
+  value: http://127.0.0.1:53437

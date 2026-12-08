@@ -15,6 +15,10 @@ import { ProxyController } from './proxy/proxy.controller';
 import { ProxyService } from './proxy/proxy.service';
 import { GamePaymentController } from './game/game-payment.controller';
 import { GamePaymentService } from './game/game-payment.service';
+import { ApiKeyService } from './user/api-key.service';
+import { AccountAccessController } from './user/account-access.controller';
+import { BankAdminService } from './admin/bank-admin.service';
+import { BankAdminController } from './admin/bank-admin.controller';
 
 @Module({
   imports: [ConfigModule.forRoot()],
@@ -26,6 +30,8 @@ import { GamePaymentService } from './game/game-payment.service';
     TransactionController,
     ProxyController,
     GamePaymentController,
+    AccountAccessController,
+    BankAdminController,
   ],
   providers: [
     PrismaService,
@@ -35,6 +41,8 @@ import { GamePaymentService } from './game/game-payment.service';
     TransactionService,
     ProxyService,
     GamePaymentService,
+    ApiKeyService,
+    BankAdminService,
   ],
 })
 export class AppModule {}

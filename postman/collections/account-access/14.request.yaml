@@ -1,0 +1,13 @@
+$kind: http-request
+name: USER account paid from its balance
+order: 14000
+method: GET
+url: '{{baseUrl}}/accounts/{{accountId}}'
+headers:
+  Cookie: fixture=none
+  Origin: '{{baseUrl}}'
+  Authorization: Bearer {{keySecret}}
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('balance is 17.5',()=>{pm.response.to.have.status(200);pm.expect(pm.response.json().balance).eq('17.5');});

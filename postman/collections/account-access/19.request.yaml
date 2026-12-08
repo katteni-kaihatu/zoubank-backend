@@ -1,0 +1,15 @@
+$kind: http-request
+name: Administrator approves BOT
+order: 19000
+method: POST
+url: '{{baseUrl}}/admin/bot-requests/{{requestId}}/approve'
+headers:
+  Cookie: '{{adminCookie}}'
+  Origin: '{{baseUrl}}'
+body:
+  type: json
+  content: '{"note":"検証済み"}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('approved',()=>{pm.response.to.have.status(201);pm.expect(pm.response.json().status).eq('APPROVED');});

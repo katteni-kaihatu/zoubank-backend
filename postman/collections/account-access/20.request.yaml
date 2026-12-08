@@ -1,0 +1,12 @@
+$kind: http-request
+name: Account now has BOT type
+order: 20000
+method: GET
+url: '{{baseUrl}}/accounts/{{accountId}}'
+headers:
+  Cookie: '{{ownerCookie}}'
+  Origin: '{{baseUrl}}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('BOT granted',()=>{pm.response.to.have.status(200);pm.expect(pm.response.json().role).eq('BOT');});

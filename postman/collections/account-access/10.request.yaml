@@ -1,0 +1,18 @@
+$kind: http-request
+name: Fund the ordinary wallet
+order: 10000
+method: POST
+url: '{{baseUrl}}/admin/accounts/{{accountId}}/fund'
+headers:
+  Cookie: '{{adminCookie}}'
+  Origin: '{{baseUrl}}'
+body:
+  type: json
+  content: '{"requestId":"{{grantId}}","amount":"20","note":"API検証"}'
+scripts:
+- type: beforeRequest
+  language: text/javascript
+  code: pm.collectionVariables.set('grantId',pm.variables.replaceIn('{{$randomUUID}}'));
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('grant has a transaction ID',()=>{pm.response.to.have.status(201);pm.expect(Number.isInteger(pm.response.json().transactionId)).eq(true);});pm.collectionVariables.set('grantTransactionId',pm.response.json().transactionId);

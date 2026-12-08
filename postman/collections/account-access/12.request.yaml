@@ -1,0 +1,13 @@
+$kind: http-request
+name: Grant was applied only once
+order: 12000
+method: GET
+url: '{{baseUrl}}/accounts/{{accountId}}'
+headers:
+  Cookie: fixture=none
+  Origin: '{{baseUrl}}'
+  Authorization: Bearer {{keySecret}}
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('balance is 20',()=>{pm.response.to.have.status(200);pm.expect(pm.response.json().balance).eq('20');});

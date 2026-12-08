@@ -1,0 +1,15 @@
+$kind: http-request
+name: Create a dedicated balance-funded wallet
+order: 3000
+method: POST
+url: '{{baseUrl}}/accounts'
+headers:
+  Cookie: '{{ownerCookie}}'
+  Origin: '{{baseUrl}}'
+body:
+  type: json
+  content: '{"accountName":"API検証口座","branchName":"API検証"}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('wallet created as USER',()=>{pm.response.to.have.status(201);pm.expect(pm.response.json().role).eq('USER');});pm.collectionVariables.set('accountId',pm.response.json().id);

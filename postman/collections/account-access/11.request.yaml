@@ -1,0 +1,15 @@
+$kind: http-request
+name: Retry the same grant
+order: 11000
+method: POST
+url: '{{baseUrl}}/admin/accounts/{{accountId}}/fund'
+headers:
+  Cookie: '{{adminCookie}}'
+  Origin: '{{baseUrl}}'
+body:
+  type: json
+  content: '{"requestId":"{{grantId}}","amount":"20","note":"API検証"}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('same receipt returned',()=>{pm.response.to.have.status(201);pm.expect(pm.response.json().transactionId).eq(Number(pm.collectionVariables.get('grantTransactionId')));});

@@ -1,0 +1,15 @@
+$kind: http-request
+name: Applicant cannot approve itself
+order: 18000
+method: POST
+url: '{{baseUrl}}/admin/bot-requests/{{requestId}}/approve'
+headers:
+  Cookie: '{{ownerCookie}}'
+  Origin: '{{baseUrl}}'
+body:
+  type: json
+  content: '{}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('self approval denied',()=>pm.response.to.have.status(403));

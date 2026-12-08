@@ -1,0 +1,16 @@
+$kind: http-request
+name: Key cannot issue more keys
+order: 7000
+method: POST
+url: '{{baseUrl}}/accounts/{{accountId}}/api-keys'
+headers:
+  Cookie: fixture=none
+  Origin: '{{baseUrl}}'
+  Authorization: Bearer {{keySecret}}
+body:
+  type: json
+  content: '{"name":"denied","scopes":["account:read"]}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('browser owner login required',()=>pm.response.to.have.status(401));

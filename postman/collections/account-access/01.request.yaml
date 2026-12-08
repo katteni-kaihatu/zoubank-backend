@@ -1,0 +1,12 @@
+$kind: http-request
+name: Get owner fixture proof
+order: 1000
+method: GET
+url: '{{fixtureUrl}}/token/owner'
+headers:
+  Cookie: fixture=none
+  Origin: '{{baseUrl}}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.response.to.have.status(200); pm.collectionVariables.set('ownerProof',pm.response.json().token);

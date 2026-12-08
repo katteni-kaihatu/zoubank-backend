@@ -1,0 +1,13 @@
+$kind: http-request
+name: Revoked key is unusable
+order: 16000
+method: GET
+url: '{{baseUrl}}/accounts/{{accountId}}'
+headers:
+  Cookie: fixture=none
+  Origin: '{{baseUrl}}'
+  Authorization: Bearer {{keySecret}}
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('revoked key denied',()=>pm.response.to.have.status(401));

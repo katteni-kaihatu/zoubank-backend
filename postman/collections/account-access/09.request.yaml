@@ -1,0 +1,13 @@
+$kind: http-request
+name: Sign in bank administrator
+order: 9000
+method: POST
+url: '{{baseUrl}}/auth'
+headers:
+  Cookie: fixture=none
+  Origin: '{{baseUrl}}'
+  Authorization: Bearer {{adminProof}}
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('admin signs in',()=>pm.response.to.have.status(201));pm.collectionVariables.set('adminCookie',pm.response.headers.get('set-cookie').split(';')[0]);

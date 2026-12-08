@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpException,
   Param,
   Patch,
@@ -11,16 +12,25 @@ import {
 } from '@nestjs/common';
 import { SessionData } from 'express-session';
 import { UserService } from './user.service';
+import { ApiKeyService } from './api-key.service';
 
 @Controller('accounts')
 export class AccountsController {
-  constructor(private readonly users: UserService) {}
+  constructor(
+    private readonly users: UserService,
+    private readonly keys: ApiKeyService,
+  ) {}
   private owner(session: SessionData): string {
     if (!session.user?.id) throw new HttpException('Unauthorized', 401);
     return session.user.id;
   }
   @Get('/')
-  list(@Session() session: SessionData) {
+  async list(
+    @Session() session: SessionData,
+    @Headers('authorization') authorization?: string,
+  ) {
+    if (!session.user?.id && authorization)
+      return [await this.keys.readAccount(authorization)];
     return this.users.listAccounts(this.owner(session));
   }
   @Post('/')
@@ -36,7 +46,13 @@ export class AccountsController {
     return this.users.resolveAccount(query);
   }
   @Get('/:id')
-  get(@Session() session: SessionData, @Param('id') id: string) {
+  get(
+    @Session() session: SessionData,
+    @Param('id') id: string,
+    @Headers('authorization') authorization?: string,
+  ) {
+    if (!session.user?.id && authorization)
+      return this.keys.readAccount(authorization, id);
     return this.users.getOwnedAccount(this.owner(session), id);
   }
   @Patch('/:id')

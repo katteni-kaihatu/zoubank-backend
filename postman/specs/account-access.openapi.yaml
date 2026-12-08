@@ -1,0 +1,318 @@
+openapi: 3.0.3
+info:
+  title: Zoubank account keys and administration
+  version: 1.0.0
+  description: |
+    USER, BOT and ADMIN account types are retained. Ordinary account owners can create
+    revocable keys scoped to one owned account. BOT status enables currency issuance
+    and requires a bank administrator's approval. Key management and administration
+    require a browser session; mutations also require the bank's exact Origin.
+    Administrators are configured by BANK_ADMIN_ACCOUNT_IDS or BANK_ADMIN_AUTH_IDS,
+    or an authenticated owner whose existing bank role is ADMIN. API keys cannot
+    create more keys, request/approve a role change, fund accounts or access admin data.
+servers:
+  - url: https://zoubank.resonite.love/api
+  - url: http://127.0.0.1:3404
+security:
+  - bankSession: []
+paths:
+  /accounts/{accountId}/api-keys:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    get:
+      operationId: listAccountApiKeys
+      summary: List key metadata for an owned account; never return secrets or hashes
+      responses:
+        '200':
+          description: Newest keys first, including revoked keys
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/ApiKey' } }
+        '401': { description: Browser login required }
+        '404': { description: Account not owned }
+    post:
+      operationId: createAccountApiKey
+      summary: Create a key; return its secret once
+      parameters: [{ $ref: '#/components/parameters/Origin' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, scopes]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 80 }
+                scopes:
+                  type: array
+                  minItems: 1
+                  maxItems: 2
+                  uniqueItems: true
+                  items: { type: string, enum: ['account:read', 'transfer:write'] }
+                expiresAt: { type: string, format: date-time, nullable: true }
+      responses:
+        '201':
+          description: Created; secret is not stored and cannot be displayed again
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/ApiKey' }
+                  - type: object
+                    required: [secret]
+                    properties:
+                      secret: { type: string, description: 'zbk_ followed by a cryptographically random secret' }
+        '400': { description: 'Invalid name, scopes or expiry' }
+        '401': { description: Browser login required }
+        '403': { description: Origin mismatch }
+        '404': { description: Account not owned }
+        '409': { description: At most 20 unexpired active keys per account }
+  /accounts/{accountId}/api-keys/{keyId}:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+      - { in: path, name: keyId, required: true, schema: { type: string } }
+    delete:
+      operationId: revokeAccountApiKey
+      summary: Revoke a key; repeated revocation is safe
+      parameters: [{ $ref: '#/components/parameters/Origin' }]
+      responses:
+        '200':
+          description: Revoked key metadata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiKey' }
+        '401': { description: Browser login required }
+        '403': { description: Origin mismatch }
+        '404': { description: Account or key not owned }
+  /accounts/{accountId}/bot-requests:
+    parameters: [{ $ref: '#/components/parameters/AccountId' }]
+    get:
+      operationId: listOwnBotRequests
+      responses:
+        '200':
+          description: 'At most 20 requests for an owned account, newest first'
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/BotRequest' } }
+        '401': { description: Browser login required }
+        '404': { description: Account not owned }
+    post:
+      operationId: requestBotRole
+      summary: Request unlimited-issuance BOT status for an owned USER account
+      parameters: [{ $ref: '#/components/parameters/Origin' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 1000 }
+      responses:
+        '201':
+          description: Pending request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BotRequest' }
+        '400': { description: Invalid reason }
+        '401': { description: Browser login required }
+        '403': { description: Origin mismatch }
+        '404': { description: Account not owned }
+        '409': { description: Account is not USER or already has a pending request }
+  /admin/me:
+    get:
+      operationId: checkBankAdministration
+      responses:
+        '200':
+          description: Whether the signed-in owner can administer the bank
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [isAdmin]
+                properties: { isAdmin: { type: boolean } }
+        '401': { description: Browser login required }
+  /admin/accounts:
+    get:
+      operationId: searchAdminAccounts
+      parameters:
+        - { in: query, name: q, schema: { type: string, maxLength: 100 } }
+      responses:
+        '200':
+          description: At most 50 matching accounts; no credentials
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/AdminAccount' } }
+        '401': { description: Browser login required }
+        '403': { description: Bank administrator required }
+  /admin/bot-requests:
+    get:
+      operationId: listBotRoleRequests
+      responses:
+        '200':
+          description: At most 100 recent requests with account and requester details
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  allOf:
+                    - { $ref: '#/components/schemas/BotRequest' }
+                    - type: object
+                      required: [account, requester]
+                      properties:
+                        account: { $ref: '#/components/schemas/AdminAccount' }
+                        requester:
+                          nullable: true
+                          allOf: [{ $ref: '#/components/schemas/AdminAccount' }]
+        '401': { description: Browser login required }
+        '403': { description: Bank administrator required }
+  /admin/bot-requests/{requestId}/{decision}:
+    parameters:
+      - { in: path, name: requestId, required: true, schema: { type: string } }
+      - { in: path, name: decision, required: true, schema: { type: string, enum: [approve, reject] } }
+    post:
+      operationId: reviewBotRoleRequest
+      parameters: [{ $ref: '#/components/parameters/Origin' }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties: { note: { type: string, maxLength: 1000 } }
+      responses:
+        '201':
+          description: Recorded decision; repeated identical decision is safe
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BotRequest' }
+        '400': { description: Invalid note or decision }
+        '401': { description: Browser login required }
+        '403': { description: Administrator required or Origin mismatch }
+        '404': { description: Request not found }
+        '409': { description: 'Request already decided differently, or ownership/type changed' }
+  /admin/accounts/{accountId}/demote:
+    parameters: [{ $ref: '#/components/parameters/AccountId' }]
+    post:
+      operationId: revokeBotIssuance
+      summary: Return a BOT to USER; never change ADMIN accounts
+      parameters: [{ $ref: '#/components/parameters/Origin' }]
+      responses:
+        '201':
+          description: Current account type; keys now spend only its balance
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminAccount' }
+        '401': { description: Browser login required }
+        '403': { description: Administrator required or Origin mismatch }
+        '404': { description: Account not found }
+        '409': { description: ADMIN accounts cannot be changed here }
+  /admin/accounts/{accountId}/fund:
+    parameters: [{ $ref: '#/components/parameters/AccountId' }]
+    post:
+      operationId: fundAccount
+      summary: Issue a specified amount into an account and record it in the ledger
+      parameters: [{ $ref: '#/components/parameters/Origin' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [requestId, amount, note]
+              properties:
+                requestId: { type: string, format: uuid, description: Keep unchanged when retrying the same grant }
+                amount: { type: string, description: 'Positive decimal, at most 35 integer and 30 fractional digits' }
+                note: { type: string, minLength: 1, maxLength: 1000 }
+      responses:
+        '201':
+          description: transactionId and accountId; identical retries do not issue twice
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accountId, transactionId, amount]
+                properties:
+                  accountId: { type: string }
+                  transactionId: { type: integer }
+                  amount: { type: string }
+        '400': { description: 'Invalid amount, note or requestId' }
+        '401': { description: Browser login required }
+        '403': { description: Administrator required or Origin mismatch }
+        '404': { description: Account not found }
+        '409': { description: requestId already used for a different grant or account is not USER }
+  /admin/actions:
+    get:
+      operationId: listBankAdminActions
+      responses:
+        '200':
+          description: At most 100 recent permission/funding decisions; no credentials
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/AdminAction' } }
+        '401': { description: Browser login required }
+        '403': { description: Bank administrator required }
+components:
+  securitySchemes:
+    bankSession: { type: apiKey, in: cookie, name: zoubank-session }
+    accountApiKey: { type: http, scheme: bearer }
+  parameters:
+    AccountId: { in: path, name: accountId, required: true, schema: { type: string } }
+    Origin: { in: header, name: Origin, required: true, schema: { type: string, format: uri } }
+  schemas:
+    AdminAccount:
+      type: object
+      required: [id, accountName, displayName, branchName, accountNumber, resoniteUserId, balance, role, ownerId]
+      properties:
+        id: { type: string }
+        accountName: { type: string, nullable: true }
+        displayName: { type: string, nullable: true }
+        branchName: { type: string }
+        accountNumber: { type: string }
+        resoniteUserId: { type: string, nullable: true }
+        balance: { type: string }
+        role: { type: string, enum: [USER, BOT, ADMIN] }
+        ownerId: { type: string, nullable: true }
+    BotRequest:
+      type: object
+      required: [id, accountId, requestedById, reason, status, createdAt, reviewedAt, reviewedById, reviewNote]
+      properties:
+        id: { type: string }
+        accountId: { type: string }
+        requestedById: { type: string }
+        reason: { type: string }
+        status: { type: string, enum: [PENDING, APPROVED, REJECTED] }
+        createdAt: { type: string, format: date-time }
+        reviewedAt: { type: string, format: date-time, nullable: true }
+        reviewedById: { type: string, nullable: true }
+        reviewNote: { type: string, nullable: true }
+    AdminAction:
+      type: object
+      required: [id, actorId, accountId, kind, requestId, transactionId, details, createdAt]
+      properties:
+        id: { type: string }
+        actorId: { type: string }
+        accountId: { type: string }
+        kind: { type: string, enum: [FUND, APPROVE_BOT, REJECT_BOT, DEMOTE_BOT] }
+        requestId: { type: string, nullable: true }
+        transactionId: { type: integer, nullable: true }
+        details: { type: object }
+        createdAt: { type: string, format: date-time }
+    ApiKey:
+      type: object
+      required: [id, accountId, name, prefix, scopes, createdAt, expiresAt, revokedAt, lastUsedAt]
+      properties:
+        id: { type: string }
+        accountId: { type: string }
+        name: { type: string }
+        prefix: { type: string }
+        scopes: { type: array, items: { type: string, enum: ['account:read', 'transfer:write'] } }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time, nullable: true }
+        revokedAt: { type: string, format: date-time, nullable: true }
+        lastUsedAt: { type: string, format: date-time, nullable: true }

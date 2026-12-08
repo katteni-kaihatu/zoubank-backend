@@ -14,12 +14,14 @@ import { SessionData } from 'express-session';
 import { Prisma } from '@prisma/client';
 import { TransactionService } from './transaction.service';
 import { createHash } from 'node:crypto';
+import { ApiKeyService } from '../user/api-key.service';
 
 @Controller('transaction')
 export class TransactionController {
   constructor(
     private readonly userService: UserService,
     private readonly transactionService: TransactionService,
+    private readonly keys: ApiKeyService,
   ) {}
   @Post('/')
   async createTransaction(
@@ -31,11 +33,17 @@ export class TransactionController {
     const sessionUser = session.user?.id
       ? await this.userService.getUserById(session.user.id)
       : null;
-    const apiUser = token
-      ? await this.userService.findUserByAPITokenHash(
-          createHash('sha256').update(token).digest('hex'),
-        )
-      : null;
+    const scopedKey =
+      !sessionUser && token?.startsWith('zbk_')
+        ? await this.keys.authenticate(authHeader, 'transfer:write')
+        : null;
+    const apiUser =
+      scopedKey?.account ??
+      (token
+        ? await this.userService.findUserByAPITokenHash(
+            createHash('sha256').update(token).digest('hex'),
+          )
+        : null);
     const actor = sessionUser ?? apiUser;
     if (!actor) throw new HttpException('Unauthorized', 401);
     if (!data || typeof data !== 'object' || Array.isArray(data))
@@ -77,7 +85,7 @@ export class TransactionController {
     const source = await this.userService.getUserByUnknownId(senderId);
     if (!source) throw new HttpException('Sender not found', 404);
     if (
-      actor.role !== 'ADMIN' &&
+      (scopedKey || actor.role !== 'ADMIN') &&
       source.id !== ownerId &&
       !(sessionUser && source.ownerId === ownerId)
     )
@@ -133,7 +141,12 @@ export class TransactionController {
         memo: data.memo ?? '',
         customData: data.customData ?? {},
       } as Prisma.InputJsonValue,
-      { id: ownerId, role: actor.role, allowOwnedAccounts: !!sessionUser },
+      {
+        id: ownerId,
+        role: scopedKey ? 'USER' : actor.role,
+        allowOwnedAccounts: !!sessionUser,
+        ...(scopedKey ? { apiKeyId: scopedKey.keyId } : {}),
+      },
     );
     return { message: 'Transaction completed', transactionId: transaction.id };
   }

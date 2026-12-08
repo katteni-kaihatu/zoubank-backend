@@ -1,0 +1,12 @@
+$kind: http-request
+name: Key listing never reveals the secret
+order: 22000
+method: GET
+url: '{{baseUrl}}/accounts/{{accountId}}/api-keys'
+headers:
+  Cookie: '{{ownerCookie}}'
+  Origin: '{{baseUrl}}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('metadata only',()=>{pm.response.to.have.status(200);const b=pm.response.json()[0];pm.expect(b.secret).eq(undefined);pm.expect(b.tokenHash).eq(undefined);});

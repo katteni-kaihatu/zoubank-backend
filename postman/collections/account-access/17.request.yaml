@@ -1,0 +1,15 @@
+$kind: http-request
+name: Request BOT issuance
+order: 17000
+method: POST
+url: '{{baseUrl}}/accounts/{{accountId}}/bot-requests'
+headers:
+  Cookie: '{{ownerCookie}}'
+  Origin: '{{baseUrl}}'
+body:
+  type: json
+  content: '{"reason":"報酬用BOTの申請"}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('pending',()=>{pm.response.to.have.status(201);pm.expect(pm.response.json().status).eq('PENDING');});pm.collectionVariables.set('requestId',pm.response.json().id);

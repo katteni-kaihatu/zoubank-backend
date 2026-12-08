@@ -1,0 +1,15 @@
+$kind: http-request
+name: Administrator withdraws issuance
+order: 21000
+method: POST
+url: '{{baseUrl}}/admin/accounts/{{accountId}}/demote'
+headers:
+  Cookie: '{{adminCookie}}'
+  Origin: '{{baseUrl}}'
+body:
+  type: json
+  content: '{}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('USER restored',()=>{pm.response.to.have.status(201);pm.expect(pm.response.json().role).eq('USER');});
