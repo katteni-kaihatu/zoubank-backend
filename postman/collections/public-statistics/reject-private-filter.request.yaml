@@ -1,0 +1,12 @@
+$kind: http-request
+name: Private account filters are rejected
+method: GET
+url: '{{baseUrl}}/statistics?accountId=private-alice'
+queryParams:
+  accountId: private-alice
+order: 2000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('No account lookup on public statistics', () => pm.response.to.have.status(400));

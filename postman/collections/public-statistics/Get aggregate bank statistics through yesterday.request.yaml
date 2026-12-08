@@ -1,0 +1,42 @@
+$kind: http-request
+description: ""
+url: "{{baseUrl}}/statistics?period=30"
+method: GET
+headers:
+  Accept: application/json
+queryParams:
+  - key: period
+    value: "30"
+    disabled: false
+    description: Number of Japan calendar days, or all available history. Other query parameters are rejected.
+settings: {}
+examples: ./.resources/Get aggregate bank statistics through yesterday.resources/examples
+order: 1000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Available without authentication', () => pm.response.to.have.status(200));
+      const result = pm.response.json();
+      pm.test('Only bank-wide fields are exposed', () => {
+        pm.expect(Object.keys(result).sort()).to.deep.equal(['asOf','days','endDate','ledgerStartDate','startDate','totals']);
+        for (const day of result.days) pm.expect(Object.keys(day).sort()).to.deep.equal(['accountCount','burnedAmount','circulatingAmount','date','issuedAmount','openedAccountCount','transactionAmount','transactionCount']);
+      });
+      pm.test('Daily period ends before today in Japan', () => {
+        pm.expect(result.days.length).to.equal(30);
+        pm.expect(result.days[0].date).to.equal(result.startDate);
+        pm.expect(result.days.at(-1).date).to.equal(result.endDate);
+        pm.expect(Date.parse(result.asOf)).to.be.at.most(Date.now());
+        pm.expect(new Date(Date.parse(result.asOf) + 9*3600000).toISOString().slice(11,19)).to.equal('00:00:00');
+      });
+      pm.test('Money remains exact decimal text', () => {
+        for (const day of result.days) for (const key of ['transactionAmount','issuedAmount','burnedAmount','circulatingAmount']) {
+          if (day[key] !== null) pm.expect(day[key]).to.match(/^-?[0-9]+(\.[0-9]+)?$/);
+        }
+      });
+      pm.test('Unknown history is not reported as zero', () => {
+        for (const day of result.days) if (result.ledgerStartDate === null || day.date < result.ledgerStartDate) {
+          pm.expect(day.issuedAmount).to.equal(null); pm.expect(day.burnedAmount).to.equal(null); pm.expect(day.circulatingAmount).to.equal(null);
+        }
+      });
+      pm.test('Shared response is briefly cacheable', () => pm.expect(pm.response.headers.get('Cache-Control')).to.equal('public, max-age=300'));

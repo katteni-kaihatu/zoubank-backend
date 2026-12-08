@@ -1,0 +1,14 @@
+$kind: collection
+description: |
+  Public, read-only bank totals. No account IDs, names, addresses, balances of
+  individual accounts, transaction IDs, counterparties or memos are returned.
+  Japan calendar days are used; today's transactions are excluded. Monetary
+  amounts are decimal strings. Results are cached for five minutes per period.
+  Ordinary account counts exclude BOT and ADMIN accounts, including all owned
+  USER accounts separately. Historical counts use the currently assigned role.
+  Transfer totals count TRANSFER and REFUND rows once and exclude BURN rows.
+  Issuance, burn and circulation history are only available from the first full
+  Japan day after the balance-free-bot ledger migration completed. Earlier
+  values are null, never inferred from the current account roles.
+variables:
+  baseUrl: http://127.0.0.1:53454

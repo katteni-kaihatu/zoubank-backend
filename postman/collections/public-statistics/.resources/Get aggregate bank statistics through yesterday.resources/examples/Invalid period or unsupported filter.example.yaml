@@ -1,0 +1,23 @@
+$kind: http-example
+request:
+  url: '{{baseUrl}}/statistics?period=30'
+  method: GET
+  queryParams:
+    period: '30'
+  body:
+    type: text
+    content: ''
+response:
+  statusCode: 400
+  statusText: Bad Request
+  headers:
+    Content-Type: text/plain
+  body:
+    type: json
+    content: |-
+      {
+        "message": "Invalid period",
+        "error": "Bad Request",
+        "statusCode": 400
+      }
+order: 2000

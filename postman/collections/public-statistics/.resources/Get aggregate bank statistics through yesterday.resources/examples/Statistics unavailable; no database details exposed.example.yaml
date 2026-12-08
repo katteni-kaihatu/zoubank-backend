@@ -1,0 +1,22 @@
+$kind: http-example
+request:
+  url: '{{baseUrl}}/statistics?period=30'
+  method: GET
+  queryParams:
+    period: '30'
+  body:
+    type: text
+    content: ''
+response:
+  statusCode: 500
+  statusText: Internal Server Error
+  headers:
+    Content-Type: text/plain
+  body:
+    type: json
+    content: |-
+      {
+        "statusCode": 500,
+        "message": "Internal server error"
+      }
+order: 3000

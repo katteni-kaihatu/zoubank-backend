@@ -4,10 +4,12 @@ localResources:
     - ../postman/collections/reconciliation
     - ../postman/collections/local-setup
     - ../postman/collections/accounts
+    - ../postman/collections/public-statistics
   environments:
     - ../postman/environments/local.environment.yaml
   specs:
     - ../postman/specs/bank-login.openapi.yaml
     - ../postman/specs/bank-accounts.openapi.yaml
+    - ../postman/specs/public-statistics.openapi.yaml
 workspace:
   id: ''

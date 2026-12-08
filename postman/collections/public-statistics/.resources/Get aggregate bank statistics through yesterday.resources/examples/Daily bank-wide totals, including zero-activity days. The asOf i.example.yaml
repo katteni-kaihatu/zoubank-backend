@@ -1,0 +1,338 @@
+$kind: http-example
+name: Daily bank-wide totals, including zero-activity days. The asOf instant is the exclusive cutoff at midnight in Japan.
+request:
+  url: '{{baseUrl}}/statistics?period=30'
+  method: GET
+  headers:
+    Accept: application/json
+  queryParams:
+    period: '30'
+  body:
+    type: text
+    content: ''
+response:
+  statusCode: 200
+  statusText: OK
+  headers:
+    Cache-Control: public, max-age=300
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "asOf": "2026-12-08T15:00:00.000Z",
+        "startDate": "2026-11-09",
+        "endDate": "2026-12-08",
+        "ledgerStartDate": "2026-09-01",
+        "totals": {
+          "circulatingAmount": "114521.5",
+          "accountCount": 3,
+          "transactionCount": 56,
+          "transactionAmount": "24797.3",
+          "issuedAmount": "16237.1",
+          "burnedAmount": "8560"
+        },
+        "days": [
+          {
+            "date": "2026-11-09",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "106884.4",
+            "transactionCount": 2,
+            "transactionAmount": "980",
+            "issuedAmount": "510",
+            "burnedAmount": "470"
+          },
+          {
+            "date": "2026-11-10",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "106866.4",
+            "transactionCount": 2,
+            "transactionAmount": "764",
+            "issuedAmount": "373",
+            "burnedAmount": "391"
+          },
+          {
+            "date": "2026-11-11",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "106790.4",
+            "transactionCount": 2,
+            "transactionAmount": "548",
+            "issuedAmount": "236",
+            "burnedAmount": "312"
+          },
+          {
+            "date": "2026-11-12",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "107606.4",
+            "transactionCount": 2,
+            "transactionAmount": "1282",
+            "issuedAmount": "1049",
+            "burnedAmount": "233"
+          },
+          {
+            "date": "2026-11-13",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "108364.4",
+            "transactionCount": 2,
+            "transactionAmount": "1066",
+            "issuedAmount": "912",
+            "burnedAmount": "154"
+          },
+          {
+            "date": "2026-11-14",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "108664.4",
+            "transactionCount": 2,
+            "transactionAmount": "1250",
+            "issuedAmount": "775",
+            "burnedAmount": "475"
+          },
+          {
+            "date": "2026-11-15",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "108906.4",
+            "transactionCount": 2,
+            "transactionAmount": "1034",
+            "issuedAmount": "638",
+            "burnedAmount": "396"
+          },
+          {
+            "date": "2026-11-16",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "109090.4",
+            "transactionCount": 2,
+            "transactionAmount": "818",
+            "issuedAmount": "501",
+            "burnedAmount": "317"
+          },
+          {
+            "date": "2026-11-17",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "109216.4",
+            "transactionCount": 2,
+            "transactionAmount": "602",
+            "issuedAmount": "364",
+            "burnedAmount": "238"
+          },
+          {
+            "date": "2026-11-18",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "109284.4",
+            "transactionCount": 2,
+            "transactionAmount": "386",
+            "issuedAmount": "227",
+            "burnedAmount": "159"
+          },
+          {
+            "date": "2026-11-19",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "109844.4",
+            "transactionCount": 2,
+            "transactionAmount": "1520",
+            "issuedAmount": "1040",
+            "burnedAmount": "480"
+          },
+          {
+            "date": "2026-11-20",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "110346.4",
+            "transactionCount": 2,
+            "transactionAmount": "1304",
+            "issuedAmount": "903",
+            "burnedAmount": "401"
+          },
+          {
+            "date": "2026-11-21",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "110790.4",
+            "transactionCount": 2,
+            "transactionAmount": "1088",
+            "issuedAmount": "766",
+            "burnedAmount": "322"
+          },
+          {
+            "date": "2026-11-22",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "111176.4",
+            "transactionCount": 2,
+            "transactionAmount": "872",
+            "issuedAmount": "629",
+            "burnedAmount": "243"
+          },
+          {
+            "date": "2026-11-23",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "111504.4",
+            "transactionCount": 2,
+            "transactionAmount": "656",
+            "issuedAmount": "492",
+            "burnedAmount": "164"
+          },
+          {
+            "date": "2026-11-24",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "111374.4",
+            "transactionCount": 2,
+            "transactionAmount": "840",
+            "issuedAmount": "355",
+            "burnedAmount": "485"
+          },
+          {
+            "date": "2026-11-25",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "111186.4",
+            "transactionCount": 2,
+            "transactionAmount": "624",
+            "issuedAmount": "218",
+            "burnedAmount": "406"
+          },
+          {
+            "date": "2026-11-26",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "111890.4",
+            "transactionCount": 2,
+            "transactionAmount": "1358",
+            "issuedAmount": "1031",
+            "burnedAmount": "327"
+          },
+          {
+            "date": "2026-11-27",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "112536.4",
+            "transactionCount": 2,
+            "transactionAmount": "1142",
+            "issuedAmount": "894",
+            "burnedAmount": "248"
+          },
+          {
+            "date": "2026-11-28",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "113124.4",
+            "transactionCount": 2,
+            "transactionAmount": "926",
+            "issuedAmount": "757",
+            "burnedAmount": "169"
+          },
+          {
+            "date": "2026-11-29",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "113254.4",
+            "transactionCount": 2,
+            "transactionAmount": "1110",
+            "issuedAmount": "620",
+            "burnedAmount": "490"
+          },
+          {
+            "date": "2026-11-30",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "113326.4",
+            "transactionCount": 2,
+            "transactionAmount": "894",
+            "issuedAmount": "483",
+            "burnedAmount": "411"
+          },
+          {
+            "date": "2026-12-01",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "113340.4",
+            "transactionCount": 2,
+            "transactionAmount": "678",
+            "issuedAmount": "346",
+            "burnedAmount": "332"
+          },
+          {
+            "date": "2026-12-02",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "113296.4",
+            "transactionCount": 2,
+            "transactionAmount": "462",
+            "issuedAmount": "209",
+            "burnedAmount": "253"
+          },
+          {
+            "date": "2026-12-03",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "114144.4",
+            "transactionCount": 2,
+            "transactionAmount": "1196",
+            "issuedAmount": "1022",
+            "burnedAmount": "174"
+          },
+          {
+            "date": "2026-12-04",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "114534.4",
+            "transactionCount": 2,
+            "transactionAmount": "1380",
+            "issuedAmount": "885",
+            "burnedAmount": "495"
+          },
+          {
+            "date": "2026-12-05",
+            "accountCount": 2,
+            "openedAccountCount": 0,
+            "circulatingAmount": "114524.4",
+            "transactionCount": 0,
+            "transactionAmount": "0",
+            "issuedAmount": "0",
+            "burnedAmount": "10"
+          },
+          {
+            "date": "2026-12-06",
+            "accountCount": 3,
+            "openedAccountCount": 1,
+            "circulatingAmount": "114521.4",
+            "transactionCount": 2,
+            "transactionAmount": "7",
+            "issuedAmount": "2",
+            "burnedAmount": "5"
+          },
+          {
+            "date": "2026-12-07",
+            "accountCount": 3,
+            "openedAccountCount": 0,
+            "circulatingAmount": "114521.4",
+            "transactionCount": 1,
+            "transactionAmount": "10.2",
+            "issuedAmount": "0",
+            "burnedAmount": "0"
+          },
+          {
+            "date": "2026-12-08",
+            "accountCount": 3,
+            "openedAccountCount": 0,
+            "circulatingAmount": "114521.5",
+            "transactionCount": 1,
+            "transactionAmount": "0.1",
+            "issuedAmount": "0.1",
+            "burnedAmount": "0"
+          }
+        ]
+      }
+order: 1000

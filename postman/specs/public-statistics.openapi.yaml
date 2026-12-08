@@ -1,0 +1,80 @@
+openapi: 3.0.3
+info:
+  title: Zoubank public statistics
+  version: 1.0.0
+  description: |
+    Public, read-only bank totals. No account IDs, names, addresses, balances of
+    individual accounts, transaction IDs, counterparties or memos are returned.
+    Japan calendar days are used; today's transactions are excluded. Monetary
+    amounts are decimal strings. Results are cached for five minutes per period.
+    Ordinary account counts exclude BOT and ADMIN accounts, including all owned
+    USER accounts separately. Historical counts use the currently assigned role.
+    Transfer totals count TRANSFER and REFUND rows once and exclude BURN rows.
+    Issuance, burn and circulation history are only available from the first full
+    Japan day after the balance-free-bot ledger migration completed. Earlier
+    values are null, never inferred from the current account roles.
+servers:
+  - url: http://127.0.0.1:53454
+security: []
+paths:
+  /statistics:
+    get:
+      operationId: publicStatistics
+      summary: Get aggregate bank statistics through yesterday
+      parameters:
+        - in: query
+          name: period
+          schema: { type: string, enum: ['30', '90', '365', all], default: '30' }
+          description: Number of Japan calendar days, or all available history. Other query parameters are rejected.
+      responses:
+        '200':
+          description: Daily bank-wide totals, including zero-activity days. The asOf instant is the exclusive cutoff at midnight in Japan.
+          headers:
+            Cache-Control: { schema: { type: string }, example: 'public, max-age=300' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Statistics' }
+        '400': { description: Invalid period or unsupported filter }
+        '500': { description: Statistics unavailable; no database details exposed }
+components:
+  schemas:
+    Amount: { type: string, pattern: '^-?[0-9]+(\.[0-9]+)?$' }
+    OptionalAmount:
+      type: string
+      nullable: true
+      pattern: '^-?[0-9]+(\.[0-9]+)?$'
+    Totals:
+      type: object
+      additionalProperties: false
+      required: [circulatingAmount, accountCount, transactionCount, transactionAmount, issuedAmount, burnedAmount]
+      properties:
+        circulatingAmount: { $ref: '#/components/schemas/OptionalAmount' }
+        accountCount: { type: integer, minimum: 0 }
+        transactionCount: { type: integer, minimum: 0 }
+        transactionAmount: { $ref: '#/components/schemas/Amount' }
+        issuedAmount: { $ref: '#/components/schemas/OptionalAmount' }
+        burnedAmount: { $ref: '#/components/schemas/OptionalAmount' }
+    Day:
+      type: object
+      additionalProperties: false
+      required: [date, circulatingAmount, accountCount, openedAccountCount, transactionCount, transactionAmount, issuedAmount, burnedAmount]
+      properties:
+        date: { type: string, format: date }
+        circulatingAmount: { $ref: '#/components/schemas/OptionalAmount' }
+        accountCount: { type: integer, minimum: 0 }
+        openedAccountCount: { type: integer, minimum: 0 }
+        transactionCount: { type: integer, minimum: 0 }
+        transactionAmount: { $ref: '#/components/schemas/Amount' }
+        issuedAmount: { $ref: '#/components/schemas/OptionalAmount' }
+        burnedAmount: { $ref: '#/components/schemas/OptionalAmount' }
+    Statistics:
+      type: object
+      additionalProperties: false
+      required: [asOf, startDate, endDate, ledgerStartDate, totals, days]
+      properties:
+        asOf: { type: string, format: date-time }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        ledgerStartDate: { type: string, format: date, nullable: true }
+        totals: { $ref: '#/components/schemas/Totals' }
+        days: { type: array, items: { $ref: '#/components/schemas/Day' } }
