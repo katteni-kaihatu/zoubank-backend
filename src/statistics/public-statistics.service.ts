@@ -121,7 +121,7 @@ export class PublicStatisticsService {
           where: { role: 'USER', createdAt: { lt: cutoff } },
         });
         let circulatingAmount: string | null = null;
-        if (ledgerStartDate && ledgerStartDate <= endDate) {
+        if (migration?.finished && migration.finished <= cutoff) {
           // Today's issuance/burn has already changed balances, but must not leak
           // into the public snapshot. Ordinary transfers conserve total balances.
           const [{ supply }] = await tx.$queryRaw<

@@ -225,6 +225,21 @@ test('public statistics on isolated PostgreSQL', async (t) => {
       },
     );
     await t.test(
+      'latest supply is available before a complete ledger day exists',
+      async () => {
+        await db.$executeRaw`UPDATE _prisma_migrations SET finished_at=${new Date(at(1).getTime() + 1000)} WHERE migration_name='20261208194942_balance_free_bots'`;
+        try {
+          const result = await new PublicStatisticsService(db).statistics({});
+          assert.equal(result.ledgerStartDate, tokyoDate(new Date(cutoff)));
+          assert.equal(result.totals.circulatingAmount, '1000');
+          assert.equal(result.totals.issuedAmount, null);
+          assert(result.days.every((day) => day.circulatingAmount === null));
+        } finally {
+          await db.$executeRaw`UPDATE _prisma_migrations SET finished_at=${new Date(at(100).getTime() + 1000)} WHERE migration_name='20261208194942_balance_free_bots'`;
+        }
+      },
+    );
+    await t.test(
       'large circulating totals retain all decimal places',
       async () => {
         await db.user.update({
