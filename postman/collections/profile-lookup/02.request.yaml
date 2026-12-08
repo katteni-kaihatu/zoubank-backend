@@ -1,0 +1,22 @@
+$kind: http-request
+name: Owner can read actual counterparty profile
+order: 2000
+method: POST
+url: '{{baseUrl}}/accounts/profile-owner/profiles'
+headers:
+  Origin: '{{baseUrl}}'
+  Cookie: bank_test_actor=profile-owner
+body:
+  type: json
+  content: '{"accountIds":["profile-peer"]}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |-
+    pm.test('limited profile returned',()=>{
+      pm.response.to.have.status(200);
+      const body=pm.response.json();
+      pm.expect(body.available).eql(true);
+      pm.expect(body.profiles['profile-peer'].displayName).eql('Profile peer');
+      pm.expect(Object.keys(body.profiles['profile-peer']).sort()).eql(['avatarDataUrl','displayName']);
+    });

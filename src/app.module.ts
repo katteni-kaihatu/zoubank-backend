@@ -19,6 +19,8 @@ import { ApiKeyService } from './user/api-key.service';
 import { AccountAccessController } from './user/account-access.controller';
 import { BankAdminService } from './admin/bank-admin.service';
 import { BankAdminController } from './admin/bank-admin.controller';
+import { WalletProfileService } from './user/wallet-profile.service';
+import { WalletProfileController } from './user/wallet-profile.controller';
 
 @Module({
   imports: [ConfigModule.forRoot()],
@@ -32,6 +34,7 @@ import { BankAdminController } from './admin/bank-admin.controller';
     GamePaymentController,
     AccountAccessController,
     BankAdminController,
+    WalletProfileController,
   ],
   providers: [
     PrismaService,
@@ -43,6 +46,7 @@ import { BankAdminController } from './admin/bank-admin.controller';
     GamePaymentService,
     ApiKeyService,
     BankAdminService,
+    WalletProfileService,
   ],
 })
 export class AppModule {}

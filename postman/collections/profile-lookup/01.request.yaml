@@ -1,0 +1,14 @@
+$kind: http-request
+name: Anonymous caller cannot read profiles
+order: 1000
+method: POST
+url: '{{baseUrl}}/accounts/profile-owner/profiles'
+headers:
+  Origin: '{{baseUrl}}'
+body:
+  type: json
+  content: '{"accountIds":["profile-peer"]}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('requires session',()=>pm.response.to.have.status(401));

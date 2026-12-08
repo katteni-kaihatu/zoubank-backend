@@ -1,0 +1,15 @@
+$kind: http-request
+name: Unrelated wallet cannot be looked up
+order: 3000
+method: POST
+url: '{{baseUrl}}/accounts/profile-owner/profiles'
+headers:
+  Origin: '{{baseUrl}}'
+  Cookie: bank_test_actor=profile-owner
+body:
+  type: json
+  content: '{"accountIds":["profile-unrelated"]}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('only transaction counterparties allowed',()=>pm.response.to.have.status(403));

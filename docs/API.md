@@ -80,6 +80,8 @@ Authorization: Bearer zbk_<発行したキー>
 
 新しいAPIの詳細は [口座キー・管理API仕様](../postman/specs/account-access.openapi.yaml) を参照してください。
 
+取引先の表示名とアイコンはKokoAuthから取得します。銀行サーバーには `KOKOAUTH_PROFILE_KEY` を設定し、必要に応じて `KOKOAUTH_PROFILE_URL` で照会先を変更します。キーをブラウザには渡しません。`POST /accounts/{accountId}/profiles` は本人の口座と実際の取引先だけを照会でき、管理者は `POST /admin/profiles` で照会できます。どちらも `{"accountIds":["口座ID"]}` を送り、1回50口座まで指定できます。所有者の表示名・アイコンを返し、口座名義は変更しません。KokoAuthに未連携ならプロフィールは空になり、通信できないときも取引履歴は表示します。取得結果は銀行サーバーで30秒間キャッシュします。
+
 BOTへの支払いも、支払った利用者とBOTの両方の取引履歴に残ります。返金では元の支払額を元の支払口座へ再発行し、返金の取引履歴を追加します。返金額や返金先は変更できず、同じ決済への返金は1回だけです。通常口座の残高制限は変わりません。
 
 取引には `kind`（`TRANSFER`・`REFUND`・`BURN`）、発行額の `issuedAmount`、焼却額の `burnedAmount` が付きます。送受信した金額は従来の `amount` で確認できます。`BURN` はBOT移行時などの残高焼却を表し、受取口座はありません。過去の取引で発行・焼却を分類できないものは両額を0のまま残します。

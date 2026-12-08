@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Zoubank account keys and administration
-  version: 1.2.0
+  version: 1.3.0
   description: |
     USER, BOT and ADMIN account types are retained. Ordinary account owners can create
     revocable keys scoped to one owned account. BOT status enables currency issuance
@@ -18,6 +18,46 @@ servers:
 security:
   - bankSession: []
 paths:
+  /accounts/{accountId}/profiles:
+    parameters: [{ $ref: '#/components/parameters/AccountId' }]
+    post:
+      operationId: lookupCounterpartyProfiles
+      summary: Read display names and avatars for an owned account and its transaction counterparties
+      parameters: [{ $ref: '#/components/parameters/Origin' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProfileLookup' }
+      responses:
+        '200':
+          description: Limited owner profiles keyed by wallet ID; available is false if Auth is unavailable or unconfigured
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WalletProfiles' }
+        '400': { description: Invalid wallet list }
+        '401': { description: Browser login required }
+        '403': { description: Origin mismatch or requested wallet is not a counterparty }
+        '404': { description: Requested source account is not owned }
+  /admin/profiles:
+    post:
+      operationId: lookupAdminWalletProfiles
+      summary: Read limited owner profiles for up to 50 wallets as an administrator
+      parameters: [{ $ref: '#/components/parameters/Origin' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProfileLookup' }
+      responses:
+        '200':
+          description: Limited owner profiles keyed by wallet ID
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WalletProfiles' }
+        '400': { description: Invalid wallet list }
+        '401': { description: Browser login required }
+        '403': { description: Administrator required or Origin mismatch }
   /accounts/{accountId}/api-keys:
     parameters:
       - $ref: '#/components/parameters/AccountId'
@@ -297,6 +337,32 @@ components:
     AccountId: { in: path, name: accountId, required: true, schema: { type: string } }
     Origin: { in: header, name: Origin, required: true, schema: { type: string, format: uri } }
   schemas:
+    ProfileLookup:
+      type: object
+      additionalProperties: false
+      required: [accountIds]
+      properties:
+        accountIds:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          items: { type: string, minLength: 1, maxLength: 128 }
+    WalletProfiles:
+      type: object
+      required: [profiles, available]
+      properties:
+        available: { type: boolean }
+        profiles:
+          type: object
+          additionalProperties:
+            type: object
+            nullable: true
+            additionalProperties: false
+            required: [displayName, avatarDataUrl]
+            properties:
+              displayName: { type: string, nullable: true }
+              avatarDataUrl: { type: string, nullable: true }
     AdminAccount:
       type: object
       required: [id, accountName, displayName, branchName, accountNumber, resoniteUserId, balance, role, ownerId]

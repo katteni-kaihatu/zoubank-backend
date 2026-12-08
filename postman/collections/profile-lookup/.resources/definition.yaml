@@ -1,0 +1,5 @@
+$kind: collection
+name: Bank counterparty profiles
+variables:
+- key: baseUrl
+  value: http://127.0.0.1:3416
