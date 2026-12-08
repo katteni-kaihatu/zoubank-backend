@@ -7,8 +7,9 @@ description: |
   Ordinary account counts exclude BOT and ADMIN accounts, including all owned
   USER accounts separately. Historical counts use the currently assigned role.
   Transfer totals count TRANSFER and REFUND rows once and exclude BURN rows.
-  Issuance, burn and circulation history are only available from the first full
-  Japan day after the balance-free-bot ledger migration completed. Earlier
-  values are null, never inferred from the current account roles.
+  Legacy issuance is reconstructed using the original transfer rules, verified
+  payment records and audited role changes. Old BOT receipts were retained rather
+  than burned. Explicit issued/burned amounts take precedence. Unclassifiable
+  daily effects remain null. Period 1 returns yesterday only.
 variables:
   baseUrl: http://127.0.0.1:53454

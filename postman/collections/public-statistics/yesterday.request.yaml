@@ -1,0 +1,25 @@
+$kind: http-request
+name: Yesterday only
+method: GET
+url: '{{baseUrl}}/statistics?period=1'
+queryParams:
+  period: '1'
+order: 3000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Yesterday is available without authentication', () => pm.response.to.have.status(200));
+      const data = pm.response.json();
+      pm.test('One complete Japan calendar day', () => {
+        pm.expect(data.days.length).to.equal(1);
+        pm.expect(data.startDate).to.equal(data.endDate);
+        pm.expect(data.days[0].date).to.equal(data.endDate);
+        pm.expect(Date.parse(data.asOf) - Date.parse(data.endDate + 'T00:00:00+09:00')).to.equal(86400000);
+      });
+      pm.test('One-day amounts and counts agree with the totals', () => {
+        pm.expect(data.days[0].transactionAmount).to.equal(data.totals.transactionAmount);
+        pm.expect(data.days[0].transactionCount).to.equal(data.totals.transactionCount);
+        pm.expect(data.days[0].issuedAmount).to.equal(data.totals.issuedAmount);
+        pm.expect(data.days[0].burnedAmount).to.equal(data.totals.burnedAmount);
+      });

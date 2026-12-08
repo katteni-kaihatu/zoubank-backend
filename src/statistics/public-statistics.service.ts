@@ -2,15 +2,16 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { amount, decimal, tokyoDate } from '../user/account-activity';
+import { ledgerHistoryCte } from './ledger-history';
 
 const DAY = 86400000;
-const LEDGER_MIGRATION = '20261208194942_balance_free_bots';
 type DayRow = {
   date: string;
   transactionCount: number;
   transactionAmount: string;
   issuedAmount: string;
   burnedAmount: string;
+  unknownCount: number;
 };
 export type PublicStatisticsDay = {
   date: string;
@@ -46,7 +47,7 @@ export class PublicStatisticsService {
     if (
       Object.keys(query).some((key) => key !== 'period') ||
       typeof period !== 'string' ||
-      !['30', '90', '365', 'all'].includes(period)
+      !['1', '30', '90', '365', 'all'].includes(period)
     )
       throw new BadRequestException('Invalid period');
     const now = new Date();
@@ -87,33 +88,23 @@ export class PublicStatisticsService {
             : tokyoDate(new Date(cutoff.getTime() - Number(period) * DAY));
         const start = new Date(startDate + 'T00:00:00+09:00');
         const [migration] = await tx.$queryRaw<
-          { finished: Date | null; accountsFinished: Date | null }[]
+          { accountsFinished: Date | null }[]
         >(Prisma.sql`
-          SELECT min(finished_at) FILTER (WHERE migration_name = ${LEDGER_MIGRATION}) AS finished,
-            min(finished_at) FILTER (WHERE migration_name = '20261208031000_multiple_accounts') AS "accountsFinished"
-          FROM _prisma_migrations WHERE rolled_back_at IS NULL`);
+          SELECT min(finished_at) AS "accountsFinished" FROM _prisma_migrations
+          WHERE migration_name = '20261208031000_multiple_accounts' AND rolled_back_at IS NULL`);
         const accountHistoryStartDate = migration?.accountsFinished
           ? tokyoDate(migration.accountsFinished)
           : null;
-        let ledgerStartDate: string | null = null;
-        if (migration?.finished) {
-          const day = new Date(
-            tokyoDate(migration.finished) + 'T00:00:00+09:00',
-          );
-          ledgerStartDate = tokyoDate(
-            new Date(
-              day.getTime() +
-                (day.getTime() < migration.finished.getTime() ? DAY : 0),
-            ),
-          );
-        }
+        const ledgerStartDate = first ? tokyoDate(first) : endDate;
         const rows = await tx.$queryRaw<DayRow[]>(Prisma.sql`
+          WITH ${ledgerHistoryCte()}
           SELECT ("createdAt" AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Tokyo')::date::text AS date,
             (count(*) FILTER (WHERE kind <> 'BURN'))::int AS "transactionCount",
             coalesce(sum(amount) FILTER (WHERE kind <> 'BURN'), 0)::text AS "transactionAmount",
-            coalesce(sum("issuedAmount"), 0)::text AS "issuedAmount",
-            coalesce(sum("burnedAmount"), 0)::text AS "burnedAmount"
-          FROM "Transaction" WHERE "createdAt" >= ${start} AND "createdAt" < ${cutoff}
+            coalesce(sum(issued), 0)::text AS "issuedAmount",
+            coalesce(sum(burned), 0)::text AS "burnedAmount",
+            (count(*) FILTER (WHERE unclassified))::int AS "unknownCount"
+          FROM ledger_history WHERE "createdAt" >= ${start} AND "createdAt" < ${cutoff}
           GROUP BY 1 ORDER BY 1`);
         const opened = await tx.$queryRaw<
           { date: string; count: number }[]
@@ -126,18 +117,20 @@ export class PublicStatisticsService {
           where: { role: 'USER', createdAt: { lt: cutoff } },
         });
         let circulatingAmount: string | null = null;
-        if (migration?.finished && migration.finished <= cutoff) {
+        {
           // Today's issuance/burn has already changed balances, but must not leak
           // into the public snapshot. Ordinary transfers conserve total balances.
-          const [{ supply }] = await tx.$queryRaw<
-            { supply: string }[]
+          const [{ supply, unknown }] = await tx.$queryRaw<
+            { supply: string; unknown: number }[]
           >(Prisma.sql`
+            WITH ${ledgerHistoryCte()}
             SELECT (
               coalesce((SELECT sum(balance) FROM "User"), 0)
-              - coalesce((SELECT sum("issuedAmount" - "burnedAmount") FROM "Transaction"
+              - coalesce((SELECT sum(delta) FROM ledger_history
                   WHERE "createdAt" >= ${cutoff}), 0)
-            )::text AS supply`);
-          circulatingAmount = decimal(amount(supply));
+            )::text AS supply,
+            (SELECT count(*)::int FROM ledger_history WHERE unclassified AND "createdAt" >= ${cutoff}) AS unknown`);
+          if (!unknown) circulatingAmount = decimal(amount(supply));
         }
         const byDate = new Map(rows.map((row) => [row.date, row]));
         const openedByDate = new Map(
@@ -150,12 +143,14 @@ export class PublicStatisticsService {
         let issuedAmount = 0n;
         let burnedAmount = 0n;
         let hasLedger = false;
+        let incomplete = false;
         const days: PublicStatisticsDay[] = [];
         for (let time = start.getTime(); time < cutoff.getTime(); time += DAY) {
           const date = tokyoDate(new Date(time));
           const row = byDate.get(date);
           const count = openedByDate.get(date) ?? 0;
-          const known = ledgerStartDate !== null && date >= ledgerStartDate;
+          const known = date >= ledgerStartDate && !row?.unknownCount;
+          if (row?.unknownCount) incomplete = true;
           accounts += count;
           transactionCount += row?.transactionCount ?? 0;
           transactionAmount += row ? amount(row.transactionAmount) : 0n;
@@ -195,14 +190,15 @@ export class PublicStatisticsService {
           circulatingAmount === null ? null : amount(circulatingAmount);
         for (let i = days.length - 1; i >= 0; i--) {
           const day = days[i];
+          if (supply !== null && day.date >= ledgerStartDate)
+            day.circulatingAmount = decimal(supply);
           if (
             supply !== null &&
             day.issuedAmount !== null &&
             day.burnedAmount !== null
           ) {
-            day.circulatingAmount = decimal(supply);
             supply -= amount(day.issuedAmount) - amount(day.burnedAmount);
-          }
+          } else supply = null;
         }
         return {
           asOf: cutoff.toISOString(),
@@ -219,8 +215,10 @@ export class PublicStatisticsService {
                 : null,
             transactionCount,
             transactionAmount: decimal(transactionAmount),
-            issuedAmount: hasLedger ? decimal(issuedAmount) : null,
-            burnedAmount: hasLedger ? decimal(burnedAmount) : null,
+            issuedAmount:
+              hasLedger && !incomplete ? decimal(issuedAmount) : null,
+            burnedAmount:
+              hasLedger && !incomplete ? decimal(burnedAmount) : null,
           },
           days,
         };

@@ -12,9 +12,12 @@ info:
     Account history before the account-creation-date migration is unknown. Opening
     counts on that migration day are also unknown because old accounts were backfilled.
     Transfer totals count TRANSFER and REFUND rows once and exclude BURN rows.
-    Issuance, burn and circulation history are only available from the first full
-    Japan day after the balance-free-bot ledger migration completed. Earlier
-    values are null, never inferred from the current account roles.
+    Older issuance is reconstructed from the original transfer rules and audited
+    role transitions. Before balance-free BOT accounts, receipts into BOT accounts
+    were retained, not burned; old game refunds debited the BOT balance. Explicit
+    issuedAmount/burnedAmount entries always take precedence. Unclassifiable days
+    are null, and circulation reconstruction stops before an unknown daily effect.
+    If any daily effect cannot be classified, period issuance and burn totals are null.
 servers:
   - url: http://127.0.0.1:53454
 security: []
@@ -26,8 +29,8 @@ paths:
       parameters:
         - in: query
           name: period
-          schema: { type: string, enum: ['30', '90', '365', all], default: '30' }
-          description: Number of Japan calendar days, or all available history. Other query parameters are rejected.
+          schema: { type: string, enum: ['1', '30', '90', '365', all], default: '30' }
+          description: Number of Japan calendar days, or all available history. 1 is yesterday only. Other query parameters are rejected.
       responses:
         '200':
           description: Daily bank-wide totals, including zero-activity days. The asOf instant is the exclusive cutoff at midnight in Japan.

@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
+const crypto = require('node:crypto');
 const { NestFactory } = require('@nestjs/core');
 const {
   Module,
@@ -18,6 +19,7 @@ const {
   PublicStatisticsController,
 } = require('../dist/statistics/public-statistics.controller');
 const { tokyoDate } = require('../dist/user/account-activity');
+const { reconcileLedgerHistory } = require('../dist/statistics/ledger-history');
 
 test('public statistics on isolated PostgreSQL', async (t) => {
   assert.match(
@@ -44,6 +46,8 @@ test('public statistics on isolated PostgreSQL', async (t) => {
   const db = app.get(PrismaService);
   const cutoff = Date.parse(tokyoDate(new Date()) + 'T00:00:00+09:00');
   const at = (days) => new Date(cutoff - days * 86400000);
+  await db.gamePayment.deleteMany();
+  await db.gameApplication.deleteMany();
   await db.transaction.deleteMany();
   await db.user.deleteMany({ where: { ownerId: { not: null } } });
   await db.user.deleteMany();
@@ -83,6 +87,29 @@ test('public statistics on isolated PostgreSQL', async (t) => {
         ...extra,
       },
     });
+  const oldPayment = async (walletId, payerId, stake) => {
+    const application = await db.gameApplication.create({
+      data: {
+        name: 'History fixture',
+        walletId,
+        returnUrl: 'https://example.invalid',
+        apiKeyHash: crypto.randomBytes(32).toString('hex'),
+      },
+    });
+    const payment = await db.gamePayment.create({
+      data: {
+        applicationId: application.id,
+        reference: crypto.randomUUID(),
+        payerAuthId: 'fixture',
+        payerId,
+        stake,
+        rewardLimit: 100,
+        status: 'REFUNDED',
+        expiresAt: new Date(cutoff + 86400000),
+      },
+    });
+    return { id: payment.id, applicationId: application.id };
+  };
   await row('50', 110);
   await row('10.2', 2);
   await row('5', 3, { recipientUserId: 'private-bot', burnedAmount: '5' });
@@ -124,7 +151,7 @@ test('public statistics on isolated PostgreSQL', async (t) => {
         );
         assert.equal(body.asOf, new Date(cutoff).toISOString());
         assert.equal(body.days.length, 30);
-        assert.equal(body.ledgerStartDate, tokyoDate(at(99)));
+        assert.equal(body.ledgerStartDate, tokyoDate(at(120)));
         assert.deepEqual(body.totals, {
           circulatingAmount: '1000',
           accountCount: 3,
@@ -143,15 +170,15 @@ test('public statistics on isolated PostgreSQL', async (t) => {
       },
     );
     await t.test(
-      'all history retains old transfers but never invents old issuance',
+      'old ordinary transfers conserve supply and reconstructed history is available',
       async () => {
         const { body } = await request('?period=all');
         assert.equal(body.days.length, 120);
         assert.equal(body.totals.transactionCount, 5);
         assert.equal(body.totals.transactionAmount, '67.3');
         assert.equal(body.days[10].transactionAmount, '50');
-        assert.equal(body.days[10].issuedAmount, null);
-        assert.equal(body.days[10].circulatingAmount, null);
+        assert.equal(body.days[10].issuedAmount, '0');
+        assert.equal(body.days[10].circulatingAmount, '1012.9');
         assert.equal(body.days[21].issuedAmount, '0');
         assert.equal(body.days[21].circulatingAmount, '1012.9');
       },
@@ -191,7 +218,7 @@ test('public statistics on isolated PostgreSQL', async (t) => {
         ])
           assert(!text.includes(secret));
         for (const query of [
-          '?period=1',
+          '?period=2',
           '?period=all&accountId=private-alice',
           '?start=2026-01-01',
           '?period=30&period=90',
@@ -200,14 +227,14 @@ test('public statistics on isolated PostgreSQL', async (t) => {
       },
     );
     await t.test(
-      'unknown ledger and failed cache entries stay safe',
+      'a missing metadata migration does not hide reconstructable history',
       async () => {
         await db.$executeRaw`UPDATE _prisma_migrations SET finished_at=NULL WHERE migration_name='20261208194942_balance_free_bots'`;
         const result = await new PublicStatisticsService(db).statistics({});
-        assert.equal(result.ledgerStartDate, null);
-        assert.equal(result.totals.circulatingAmount, null);
-        assert.equal(result.totals.issuedAmount, null);
-        assert(result.days.every((x) => x.burnedAmount === null));
+        assert.equal(result.ledgerStartDate, tokyoDate(at(120)));
+        assert.equal(result.totals.circulatingAmount, '1000');
+        assert.equal(result.totals.issuedAmount, '2.1');
+        assert(result.days.every((x) => x.burnedAmount !== null));
         let attempts = 0;
         const flaky = new PublicStatisticsService({
           $transaction: async () => {
@@ -232,10 +259,10 @@ test('public statistics on isolated PostgreSQL', async (t) => {
         await db.$executeRaw`UPDATE _prisma_migrations SET finished_at=${new Date(at(1).getTime() + 1000)} WHERE migration_name='20261208194942_balance_free_bots'`;
         try {
           const result = await new PublicStatisticsService(db).statistics({});
-          assert.equal(result.ledgerStartDate, tokyoDate(new Date(cutoff)));
+          assert.equal(result.ledgerStartDate, tokyoDate(at(120)));
           assert.equal(result.totals.circulatingAmount, '1000');
-          assert.equal(result.totals.issuedAmount, null);
-          assert(result.days.every((day) => day.circulatingAmount === null));
+          assert.equal(result.totals.issuedAmount, '2.1');
+          assert(result.days.every((day) => day.circulatingAmount !== null));
         } finally {
           await db.$executeRaw`UPDATE _prisma_migrations SET finished_at=${new Date(at(100).getTime() + 1000)} WHERE migration_name='20261208194942_balance_free_bots'`;
         }
@@ -282,6 +309,209 @@ test('public statistics on isolated PostgreSQL', async (t) => {
             where: { id: 'private-alice' },
             data: { balance: '1000.3' },
           });
+        }
+      },
+    );
+    await t.test(
+      'one day means yesterday, excluding the transaction at midnight today',
+      async () => {
+        const { response, body } = await request('?period=1');
+        assert.equal(response.status, 200);
+        assert.equal(body.startDate, body.endDate);
+        assert.equal(body.days.length, 1);
+        assert.equal(body.totals.transactionCount, 1);
+        assert.equal(body.totals.transactionAmount, '0.1');
+        assert.equal(body.totals.issuedAmount, '0.1');
+        assert.equal(body.totals.burnedAmount, '0');
+      },
+    );
+    await t.test(
+      'legacy mints, receipts, refunds and audited role changes',
+      async () => {
+        const ids = [],
+          actions = [];
+        const extraUsers = ['history-approved', 'history-demoted'];
+        for (const id of extraUsers)
+          await db.user.create({
+            data: {
+              id,
+              role: id.endsWith('approved') ? 'BOT' : 'USER',
+              createdAt: at(120),
+              branchName: 'test',
+              accountNumber: id,
+            },
+          });
+        for (const [accountId, kind] of [
+          [extraUsers[0], 'APPROVE_BOT'],
+          [extraUsers[1], 'DEMOTE_BOT'],
+        ]) {
+          actions.push(
+            (
+              await db.bankAdminAction.create({
+                data: {
+                  accountId,
+                  actorId: 'private-admin',
+                  kind,
+                  details: {},
+                  createdAt: at(10),
+                },
+              })
+            ).id,
+          );
+        }
+        const payment = await oldPayment('private-bot', 'private-bob', 5);
+        const add = async (...args) => {
+          const value = await row(...args);
+          ids.push(value.id);
+        };
+        try {
+          await add('12', 90, { senderUserId: 'private-bot' });
+          await add('4', 89, { recipientUserId: 'private-bot' });
+          await add('5', 88, {
+            senderUserId: 'private-bot',
+            externalData: {
+              customData: { gamePaymentId: payment.id, kind: '返金' },
+            },
+          });
+          await add('3', 87, {
+            senderUserId: 'private-bot',
+            externalData: {
+              customData: { gamePaymentId: 'old-game', kind: '報酬' },
+            },
+          });
+          await add('-2', 86, { senderUserId: 'private-bot' });
+          await add('7', 85, { senderUserId: extraUsers[0] });
+          await add('11', 84, { senderUserId: extraUsers[1] });
+          await add('8', 5, { senderUserId: extraUsers[0] });
+          await add('9', 5, { senderUserId: extraUsers[1] });
+          await add('7', 83, {
+            senderUserId: 'private-bot',
+            externalData: {
+              customData: { gamePaymentId: 'spoofed', kind: '返金' },
+            },
+          });
+          await add('6', 82, {
+            senderUserId: 'private-bot',
+            externalData: {
+              customData: { gamePaymentId: payment.id, kind: '返金' },
+            },
+          });
+          const result = await new PublicStatisticsService(db).statistics({
+            period: 'all',
+          });
+          const day = (age) =>
+            result.days.find((x) => x.date === tokyoDate(at(age)));
+          assert.equal(day(90).issuedAmount, '12');
+          assert.equal(day(89).burnedAmount, '0');
+          assert.equal(day(88).issuedAmount, '0');
+          assert.equal(day(87).issuedAmount, '3');
+          assert.equal(day(86).burnedAmount, '2');
+          assert.equal(day(85).issuedAmount, '0');
+          assert.equal(day(84).issuedAmount, '11');
+          assert.equal(day(5).issuedAmount, '8');
+          assert.equal(day(83).issuedAmount, '7');
+          assert.equal(day(82).issuedAmount, '6');
+        } finally {
+          await db.transaction.deleteMany({ where: { id: { in: ids } } });
+          await db.gamePayment.delete({ where: { id: payment.id } });
+          await db.gameApplication.delete({
+            where: { id: payment.applicationId },
+          });
+          await db.bankAdminAction.deleteMany({
+            where: { id: { in: actions } },
+          });
+          await db.user.deleteMany({ where: { id: { in: extraUsers } } });
+        }
+      },
+    );
+    await t.test(
+      'unclassifiable effects remain unknown and stop backward balance reconstruction',
+      async () => {
+        const entry = await row('5', 3, { senderUserId: null });
+        try {
+          const result = await new PublicStatisticsService(db).statistics({});
+          assert.equal(result.totals.issuedAmount, null);
+          assert.equal(result.totals.burnedAmount, null);
+          assert.equal(result.totals.circulatingAmount, '1000');
+          assert.equal(result.days.at(-3).issuedAmount, null);
+          assert.equal(result.days.at(-4).circulatingAmount, null);
+          assert.notEqual(result.days.at(-2).circulatingAmount, null);
+        } finally {
+          await db.transaction.delete({ where: { id: entry.id } });
+        }
+      },
+    );
+    await t.test(
+      'per-account reconciliation handles old negative issuance and explicit BOT-to-BOT flows',
+      async () => {
+        const baseline = await reconcileLedgerHistory(db);
+        const userIds = ['audit-user', 'audit-bot', 'audit-bot-2'],
+          entries = [];
+        for (const id of userIds)
+          await db.user.create({
+            data: {
+              id,
+              role: id === 'audit-user' ? 'USER' : 'BOT',
+              balance: id === 'audit-user' ? '10' : '0',
+              branchName: 'audit',
+              accountNumber: id,
+              createdAt: at(120),
+            },
+          });
+        const payment = await oldPayment('audit-bot', 'audit-user', 3);
+        const add = async (value, extra) => {
+          entries.push((await row(value, 90, extra)).id);
+        };
+        try {
+          await add('10', {
+            senderUserId: 'private-admin',
+            recipientUserId: 'audit-user',
+          });
+          await add('3', {
+            senderUserId: 'private-admin',
+            recipientUserId: 'audit-bot',
+          });
+          await add('2', {
+            senderUserId: 'audit-user',
+            recipientUserId: 'audit-bot',
+            burnedAmount: '2',
+          });
+          await add('-1', {
+            senderUserId: 'audit-bot',
+            recipientUserId: 'audit-user',
+          });
+          await add('3', {
+            senderUserId: 'audit-bot',
+            recipientUserId: 'audit-user',
+            externalData: {
+              customData: { gamePaymentId: payment.id, kind: '返金' },
+            },
+          });
+          await add('4', {
+            senderUserId: 'audit-bot',
+            recipientUserId: 'audit-bot-2',
+            issuedAmount: '4',
+            burnedAmount: '4',
+          });
+          assert.equal(
+            (await reconcileLedgerHistory(db)).mismatches,
+            baseline.mismatches,
+          );
+          await db.user.update({
+            where: { id: 'audit-user' },
+            data: { balance: '11' },
+          });
+          assert.equal(
+            (await reconcileLedgerHistory(db)).mismatches,
+            baseline.mismatches + 1,
+          );
+        } finally {
+          await db.transaction.deleteMany({ where: { id: { in: entries } } });
+          await db.gamePayment.delete({ where: { id: payment.id } });
+          await db.gameApplication.delete({
+            where: { id: payment.applicationId },
+          });
+          await db.user.deleteMany({ where: { id: { in: userIds } } });
         }
       },
     );
