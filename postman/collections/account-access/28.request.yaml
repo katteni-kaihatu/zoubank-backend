@@ -1,0 +1,19 @@
+$kind: http-request
+name: Administrator reads next history page
+order: 28000
+method: GET
+url: '{{baseUrl}}/admin/accounts/{{ownerId}}?limit=2&cursor={{historyCursor}}'
+headers:
+  Cookie: '{{adminCookie}}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |-
+    pm.test('cursor never repeats or crosses into newer transactions',()=>{
+      pm.response.to.have.status(200);
+      const prior=JSON.parse(pm.collectionVariables.get('historyIds'));
+      pm.response.json().transactions.forEach(t=>{
+        pm.expect(prior.includes(t.id)).eql(false);
+        pm.expect(t.id).below(Number(pm.collectionVariables.get('historyCursor')));
+      });
+    });

@@ -27,6 +27,15 @@ export class BankAdminController {
     return this.admin.accounts(sessionActor(session), q);
   }
 
+  @Get('accounts/:accountId')
+  account(
+    @Session() session: SessionData,
+    @Param('accountId') accountId: string,
+    @Query() query: Record<string, unknown>,
+  ) {
+    return this.admin.account(sessionActor(session), accountId, query);
+  }
+
   @Get('bot-requests')
   requests(@Session() session: SessionData) {
     return this.admin.requests(sessionActor(session));

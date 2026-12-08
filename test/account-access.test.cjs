@@ -176,6 +176,55 @@ test('account API keys and bank administration enforce ownership and issuance ap
       assert.ok(!JSON.stringify([accounts.body, actions.body]).includes('APITokenHash'));
       assert.ok(!JSON.stringify([accounts.body, actions.body]).includes(readKey.secret));
     });
+    await t.test('admin account details authorize every read and paginate only the selected ledger', async () => {
+      const wallet = await db.user.create({ data: { ownerId: owner.body.id, accountName: '履歴確認', branchName: '履歴', accountNumber: '1000001' } });
+      const empty = await db.user.create({ data: { ownerId: owner.body.id, accountName: '空の口座', branchName: '履歴', accountNumber: '1000002' } });
+      const path = `/admin/accounts/${wallet.id}`;
+      assert.equal((await request(path)).status, 401);
+      assert.equal((await request(path, { token: readKey.secret })).status, 401);
+      assert.equal((await request(path, { cookie: owner.cookie })).status, 403);
+      assert.equal((await request('/admin/accounts/missing', { cookie: owner.cookie })).status, 403);
+      assert.equal((await request('/admin/accounts/missing', { cookie: admin.cookie })).status, 404);
+      for (const suffix of ['?limit=0', '?limit=101', '?limit=2.5', '?limit=1&limit=2', '?cursor=-1', '?cursor=2147483648', '?direction=other', '?direction=all&direction=incoming']) {
+        assert.equal((await request(path + suffix, { cookie: admin.cookie })).status, 400, suffix);
+      }
+      const records = [];
+      for (let i = 0; i < 5; i++) records.push(await db.transaction.create({ data: {
+        senderUserId: i % 2 ? wallet.id : other.body.id,
+        recipientUserId: i === 3 ? null : i % 2 ? other.body.id : wallet.id,
+        amount: '1.125', kind: i === 3 ? 'BURN' : i === 1 ? 'REFUND' : 'TRANSFER',
+        burnedAmount: i === 3 ? '1.125' : '0', externalData: { memo: `history-${i}` },
+      } }));
+      const unrelated = await db.transaction.create({ data: { senderUserId: other.body.id, recipientUserId: admin.body.id, amount: 1, externalData: {} } });
+      const first = await request(path + '?limit=2', { cookie: admin.cookie });
+      assert.equal(first.status, 200);
+      assert.equal(first.body.account.id, wallet.id);
+      assert.deepEqual(first.body.transactions.map(x => x.id), [records[4].id, records[3].id]);
+      assert.equal(first.body.transactions[1].recipient, null);
+      assert.equal(first.body.transactions[0].amount, '1.125');
+      assert.equal(first.body.nextCursor, records[3].id);
+      assert.ok(!JSON.stringify(first.body).includes('APITokenHash'));
+      assert.ok(!JSON.stringify(first.body).includes('tokenHash'));
+      assert.ok(!('balance' in first.body.transactions[0].sender));
+      await db.transaction.create({ data: { senderUserId: wallet.id, recipientUserId: other.body.id, amount: 2, externalData: {} } });
+      const second = await request(path + `?limit=2&cursor=${first.body.nextCursor}`, { cookie: admin.cookie });
+      assert.deepEqual(second.body.transactions.map(x => x.id), [records[2].id, records[1].id]);
+      const last = await request(path + `?limit=2&cursor=${second.body.nextCursor}`, { cookie: admin.cookie });
+      assert.deepEqual(last.body.transactions.map(x => x.id), [records[0].id]);
+      assert.equal(last.body.nextCursor, null);
+      const incoming = await request(path + '?direction=incoming', { cookie: admin.cookie });
+      assert.deepEqual(incoming.body.transactions.map(x => x.id), [records[4].id, records[2].id, records[0].id]);
+      const outgoing = await request(path + '?direction=outgoing', { cookie: admin.cookie });
+      assert.ok(outgoing.body.transactions.every(x => x.senderUserId === wallet.id));
+      assert.ok(outgoing.body.transactions.some(x => x.kind === 'REFUND'));
+      assert.ok(outgoing.body.transactions.some(x => x.kind === 'BURN'));
+      assert.ok(!outgoing.body.transactions.some(x => x.id === unrelated.id));
+      const noHistory = await request(`/admin/accounts/${empty.id}`, { cookie: admin.cookie });
+      assert.deepEqual(noHistory.body.transactions, []);
+      assert.equal(noHistory.body.nextCursor, null);
+      const adminChild = await db.user.create({ data: { ownerId: admin.body.id, accountName: '管理者の子口座', branchName: '履歴', accountNumber: '1000003' } });
+      await app.get(BankAdminService).account(adminChild.id, wallet.id, {});
+    });
     if (process.env.RUN_POSTMAN === '1') await t.test('saved Postman account-access requests pass against the real local API', async () => {
       const output = fs.openSync('.tmp/account-access-postman.txt', 'w');
       try {

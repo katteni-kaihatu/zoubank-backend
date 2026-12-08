@@ -1,0 +1,11 @@
+$kind: http-request
+name: Account history requires login
+order: 25000
+method: GET
+url: '{{baseUrl}}/admin/accounts/{{ownerId}}'
+headers:
+  Cookie: fixture=none
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('login required',()=>pm.response.to.have.status(401));

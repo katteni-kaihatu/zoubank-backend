@@ -1,0 +1,11 @@
+$kind: http-request
+name: Ordinary owner cannot use admin history
+order: 26000
+method: GET
+url: '{{baseUrl}}/admin/accounts/{{ownerId}}'
+headers:
+  Cookie: '{{ownerCookie}}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('administrator required even for own account',()=>pm.response.to.have.status(403));

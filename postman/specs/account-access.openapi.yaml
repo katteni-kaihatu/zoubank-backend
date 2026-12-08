@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Zoubank account keys and administration
-  version: 1.1.0
+  version: 1.2.0
   description: |
     USER, BOT and ADMIN account types are retained. Ordinary account owners can create
     revocable keys scoped to one owned account. BOT status enables currency issuance
@@ -197,6 +197,36 @@ paths:
         '403': { description: Administrator required or Origin mismatch }
         '404': { description: Request not found }
         '409': { description: 'Request already decided differently, or ownership/type changed' }
+  /admin/accounts/{accountId}:
+    parameters: [{ $ref: '#/components/parameters/AccountId' }]
+    get:
+      operationId: getAdminAccount
+      summary: Inspect one account and its transaction history as a bank administrator
+      description: |
+        Read-only. Returns only the specified account's transactions, ordered by
+        descending transaction ID. A cursor excludes that ID and all newer IDs,
+        so new transfers do not duplicate entries on later pages. Filters apply
+        before pagination. Account and counterparty credentials are never returned.
+      parameters:
+        - { in: query, name: direction, schema: { type: string, enum: [all, incoming, outgoing], default: all } }
+        - { in: query, name: cursor, schema: { type: integer, minimum: 1, maximum: 2147483647 } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200':
+          description: Account details and one page of transfers; nextCursor is null on the last page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [account, transactions, nextCursor]
+                properties:
+                  account: { $ref: '#/components/schemas/AdminAccount' }
+                  transactions: { type: array, items: { $ref: '#/components/schemas/AdminTransaction' } }
+                  nextCursor: { type: integer, nullable: true }
+        '400': { description: 'Invalid direction, cursor or limit' }
+        '401': { description: Browser login required; API keys cannot access administration }
+        '403': { description: Bank administrator required }
+        '404': { description: Account not found }
   /admin/accounts/{accountId}/demote:
     parameters: [{ $ref: '#/components/parameters/AccountId' }]
     post:
@@ -280,6 +310,31 @@ components:
         balance: { type: string }
         role: { type: string, enum: [USER, BOT, ADMIN] }
         ownerId: { type: string, nullable: true }
+    TransactionParty:
+      type: object
+      required: [id, accountName, displayName, branchName, accountNumber, resoniteUserId]
+      properties:
+        id: { type: string }
+        accountName: { type: string, nullable: true }
+        displayName: { type: string, nullable: true }
+        branchName: { type: string }
+        accountNumber: { type: string }
+        resoniteUserId: { type: string, nullable: true }
+    AdminTransaction:
+      type: object
+      required: [id, amount, createdAt, kind, issuedAmount, burnedAmount, senderUserId, recipientUserId, sender, recipient, externalData]
+      properties:
+        id: { type: integer }
+        amount: { type: string }
+        createdAt: { type: string, format: date-time }
+        kind: { type: string, enum: [TRANSFER, REFUND, BURN] }
+        issuedAmount: { type: string }
+        burnedAmount: { type: string }
+        senderUserId: { type: string, nullable: true }
+        recipientUserId: { type: string, nullable: true }
+        sender: { allOf: [{ $ref: '#/components/schemas/TransactionParty' }], nullable: true }
+        recipient: { allOf: [{ $ref: '#/components/schemas/TransactionParty' }], nullable: true }
+        externalData: { nullable: true, description: 'Original transfer metadata, including memo when present' }
     BotRequest:
       type: object
       required: [id, accountId, requestedById, reason, status, createdAt, reviewedAt, reviewedById, reviewNote]

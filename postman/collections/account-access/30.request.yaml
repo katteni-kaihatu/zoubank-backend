@@ -1,0 +1,11 @@
+$kind: http-request
+name: Unknown account history is not found
+order: 30000
+method: GET
+url: '{{baseUrl}}/admin/accounts/missing-history-account'
+headers:
+  Cookie: '{{adminCookie}}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('missing account',()=>pm.response.to.have.status(404));

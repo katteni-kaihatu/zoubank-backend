@@ -74,6 +74,10 @@ Authorization: Bearer zbk_<発行したキー>
 
 管理画面の利用者は、サーバーの `BANK_ADMIN_ACCOUNT_IDS`（メイン口座ID）または `BANK_ADMIN_AUTH_IDS`（KokoAuth ID）にカンマ区切りで指定します。表示名や申請内容から管理権限が付くことはありません。既存の口座タイプは自動では変更しません。
 
+口座一覧の口座名を押すと `/_admin/accounts/{口座ID}` が開きます。管理者は口座情報と取引履歴を閲覧でき、入金・出金で絞り込めます。各取引の詳細には取引ID、相手口座、摘要、発行額・焼却額、付加データを表示します。
+
+`GET /admin/accounts/{accountId}` は口座情報と履歴を返します。履歴は取引IDの降順で既定20件、`limit` で1〜100件を指定できます。`direction=all|incoming|outgoing` で絞り込み、続きは返された `nextCursor` を `cursor` に渡して取得します。`nextCursor` が `null` なら最後です。このAPIは管理者のブラウザログインが必要で、一般利用者やAPIキーからは呼び出せません。
+
 新しいAPIの詳細は [口座キー・管理API仕様](../postman/specs/account-access.openapi.yaml) を参照してください。
 
 BOTへの支払いも、支払った利用者とBOTの両方の取引履歴に残ります。返金では元の支払額を元の支払口座へ再発行し、返金の取引履歴を追加します。返金額や返金先は変更できず、同じ決済への返金は1回だけです。通常口座の残高制限は変わりません。

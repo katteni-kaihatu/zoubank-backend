@@ -1,0 +1,11 @@
+$kind: http-request
+name: Invalid history pagination is rejected
+order: 29000
+method: GET
+url: '{{baseUrl}}/admin/accounts/{{ownerId}}?limit=101'
+headers:
+  Cookie: '{{adminCookie}}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('page limit enforced',()=>pm.response.to.have.status(400));

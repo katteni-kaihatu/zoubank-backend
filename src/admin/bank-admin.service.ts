@@ -24,6 +24,14 @@ const accountSelection = {
   ownerId: true,
 } as const;
 const requestSelection = { account: { select: accountSelection } } as const;
+const transactionPartySelection = {
+  id: true,
+  accountName: true,
+  displayName: true,
+  branchName: true,
+  accountNumber: true,
+  resoniteUserId: true,
+} as const;
 const configuredIds = (value?: string) =>
   (value ?? '').split(/[\s,]+/).filter(Boolean);
 
@@ -125,6 +133,72 @@ export class BankAdminService {
       requester:
         requesters.find((owner) => owner.id === request.requestedById) ?? null,
     }));
+  }
+
+  async account(
+    actorId: string,
+    accountId: string,
+    query: Record<string, unknown>,
+  ) {
+    await this.administrator(actorId);
+    const direction = query.direction ?? 'all';
+    if (!['all', 'incoming', 'outgoing'].includes(direction as string))
+      throw new BadRequestException('Invalid direction');
+    const integer = (value: unknown, max: number) => {
+      if (
+        typeof value !== 'string' ||
+        !/^[1-9]\d*$/.test(value) ||
+        !Number.isSafeInteger(Number(value)) ||
+        Number(value) > max
+      )
+        throw new BadRequestException('Invalid pagination');
+      return Number(value);
+    };
+    const limit = query.limit === undefined ? 20 : integer(query.limit, 100);
+    const cursor =
+      query.cursor === undefined
+        ? undefined
+        : integer(query.cursor, 2147483647);
+    const account = await this.db.user.findUnique({
+      where: { id: accountId },
+      select: accountSelection,
+    });
+    if (!account) throw new NotFoundException('Account not found');
+    const entries = await this.db.transaction.findMany({
+      where: {
+        ...(direction === 'incoming'
+          ? { recipientUserId: accountId }
+          : direction === 'outgoing'
+            ? { senderUserId: accountId }
+            : {
+                OR: [
+                  { senderUserId: accountId },
+                  { recipientUserId: accountId },
+                ],
+              }),
+        ...(cursor === undefined ? {} : { id: { lt: cursor } }),
+      },
+      orderBy: { id: 'desc' },
+      take: limit + 1,
+      select: {
+        id: true,
+        amount: true,
+        createdAt: true,
+        kind: true,
+        issuedAmount: true,
+        burnedAmount: true,
+        senderUserId: true,
+        recipientUserId: true,
+        externalData: true,
+        sender: { select: transactionPartySelection },
+        recipient: { select: transactionPartySelection },
+      },
+    });
+    return {
+      account,
+      transactions: entries.slice(0, limit),
+      nextCursor: entries.length > limit ? entries[limit - 1].id : null,
+    };
   }
 
   async actions(actorId: string) {

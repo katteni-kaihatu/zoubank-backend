@@ -1,0 +1,17 @@
+$kind: http-request
+name: Incoming history filter runs before pagination
+order: 31000
+method: GET
+url: '{{baseUrl}}/admin/accounts/{{ownerId}}?direction=incoming&limit=100'
+headers:
+  Cookie: '{{adminCookie}}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |-
+    pm.test('only incoming transfers for selected account',()=>{
+      pm.response.to.have.status(200);
+      const data=pm.response.json();
+      pm.expect(data.transactions.length).above(0);
+      data.transactions.forEach(t=>pm.expect(t.recipientUserId).eql(data.account.id));
+    });

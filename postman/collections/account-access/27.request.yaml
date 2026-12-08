@@ -1,0 +1,28 @@
+$kind: http-request
+name: Administrator reads first history page
+order: 27000
+method: GET
+url: '{{baseUrl}}/admin/accounts/{{ownerId}}?limit=2'
+headers:
+  Cookie: '{{adminCookie}}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |-
+    pm.test('selected account and safe paged ledger',()=>{
+      pm.response.to.have.status(200);
+      const data=pm.response.json();
+      pm.expect(data.account.id).eql(pm.collectionVariables.get('ownerId'));
+      pm.expect(data.transactions.length).eql(2);
+      pm.expect(data.nextCursor).to.be.a('number');
+      pm.expect(data.account).not.have.property('APITokenHash');
+      data.transactions.forEach(t=>{
+        pm.expect(t.senderUserId===data.account.id||t.recipientUserId===data.account.id).eql(true);
+        [t.sender,t.recipient].filter(Boolean).forEach(p=>{
+          pm.expect(p).not.have.property('balance');
+          pm.expect(p).not.have.property('APITokenHash');
+        });
+      });
+      pm.collectionVariables.set('historyCursor',String(data.nextCursor));
+      pm.collectionVariables.set('historyIds',JSON.stringify(data.transactions.map(t=>t.id)));
+    });
