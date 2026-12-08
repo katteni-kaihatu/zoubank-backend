@@ -10,3 +10,6 @@ scripts:
     language: text/javascript
     code: |
       pm.test('one point debited',()=>{pm.response.to.have.status(200);pm.expect(pm.response.json().balance).eq('9');});
+      pm.test('receipt ID identifies the debited history entry',()=>{
+        pm.expect(pm.response.json().outgoingTransfers[0].id).eq(Number(pm.collectionVariables.get('authIdTransferId')));
+      });

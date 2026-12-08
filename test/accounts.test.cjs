@@ -105,7 +105,13 @@ test('multiple owned wallets with PostgreSQL', async t => {
     });
     await t.test('transfers exact decimals between owned wallets by branch and number', async () => {
       await prisma.user.update({where:{id:main.id},data:{balance:'100.75'}});
-      await transfers.createTransaction({user:{id:main.id}},undefined,{senderId:main.id,recipient:{branchName:'本店',accountNumber:'0012345'},amount:'12.25',memo:'同一所有者'});
+      const receipt = await transfers.createTransaction({user:{id:main.id}},undefined,{senderId:main.id,recipient:{branchName:'本店',accountNumber:'0012345'},amount:'12.25',memo:'同一所有者'});
+      assert.equal(receipt.message,'Transaction completed');
+      assert.ok(Number.isInteger(receipt.transactionId) && receipt.transactionId > 0);
+      const record = await prisma.transaction.findUniqueOrThrow({where:{id:receipt.transactionId}});
+      assert.equal(record.senderUserId,main.id);
+      assert.equal(record.recipientUserId,extra.id);
+      assert.equal(record.amount.toString(),'12.25');
       assert.equal((await prisma.user.findUniqueOrThrow({where:{id:main.id}})).balance.toString(),'88.5');
       assert.equal((await prisma.user.findUniqueOrThrow({where:{id:extra.id}})).balance.toString(),'12.25');
       for (const amount of ['0','-1','NaN','Infinity','1e9']) await assert.rejects(transfers.createTransaction({user:{id:main.id}},undefined,{senderId:main.id,recipientId:extra.id,amount}),{status:400});
@@ -134,8 +140,13 @@ test('multiple owned wallets with PostgreSQL', async t => {
       const {createHash}=require('node:crypto');
       const token='isolated-test-bot-token';
       const bot=await prisma.user.create({data:{id:'legacy-bot',resoniteUserId:'U-test-bot',role:'BOT',branchName:'テスト支店',accountNumber:'8765432',APITokenHash:createHash('sha256').update(token).digest('hex')}});
-      await transfers.createTransaction({},`Bearer ${token}`,{senderId:bot.resoniteUserId,recipientId:'U-new-legacy-recipient',amount:2.5,memo:'existing client'});
+      const receipt = await transfers.createTransaction({},`Bearer ${token}`,{senderId:bot.resoniteUserId,recipientId:'U-new-legacy-recipient',amount:2.5,memo:'existing client'});
       const recipient=await users.getUserByResoniteUserId('U-new-legacy-recipient');
+      const record = await prisma.transaction.findUniqueOrThrow({where:{id:receipt.transactionId}});
+      assert.equal(receipt.message,'Transaction completed');
+      assert.equal(record.senderUserId,bot.id);
+      assert.equal(record.recipientUserId,recipient.id);
+      assert.equal(record.amount.toString(),'2.5');
       assert.equal(recipient.balance.toString(),'2.5');
       assert.equal((await prisma.user.findUniqueOrThrow({where:{id:bot.id}})).balance.toString(),'0');
       await assert.rejects(transfers.createTransaction({},`Bearer ${token}`,{senderId:main.id,recipientId:recipient.id,amount:1}),{status:403});

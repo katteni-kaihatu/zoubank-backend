@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Zoubank multiple accounts
-  version: 0.4.0
+  version: 0.4.1
   description: |
     A signed-in owner has one legacy/main wallet and any number of additional wallets.
     Existing wallet IDs, balances, transaction references and legacy API-token behavior remain.
@@ -147,6 +147,8 @@ paths:
         only its own wallet unless it is an administrator. Positive finite decimal amounts
         support up to 35 integer and 30 fractional digits. Debits and credits are atomic;
         concurrent requests cannot overdraw. Transfers to the identical wallet are rejected.
+        The response transactionId is the same bank-issued integer as id in both accounts'
+        transfer history. It identifies the completed transfer and is not an idempotency key.
       requestBody:
         required: true
         content:
@@ -170,7 +172,25 @@ paths:
                 memo: { type: string }
                 customData: { type: object }
       responses:
-        '201': { description: 'Committed debit, credit and history record' }
+        '201':
+          description: Committed debit, credit and history record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, transactionId]
+                properties:
+                  message:
+                    type: string
+                    enum: [Transaction completed]
+                  transactionId:
+                    type: integer
+                    format: int32
+                    minimum: 1
+                    description: Bank-issued transaction history ID
+              example:
+                message: Transaction completed
+                transactionId: 12345
         '400': { description: 'Invalid amount, insufficient balance, ambiguous recipient, or identical wallet' }
         '401': { description: Invalid session or API token }
         '403': { description: Sender account is not owned }

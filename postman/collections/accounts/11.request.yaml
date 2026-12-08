@@ -14,3 +14,10 @@ scripts:
     language: text/javascript
     code: |
       pm.test('transfer committed',()=>pm.response.to.have.status(201));
+      const receipt = pm.response.json();
+      pm.test('receipt keeps the success message and includes a transaction ID',()=>{
+        pm.expect(receipt.message).eq('Transaction completed');
+        pm.expect(Number.isInteger(receipt.transactionId)).eq(true);
+        pm.expect(receipt.transactionId).above(0);
+      });
+      pm.collectionVariables.set('transferId', receipt.transactionId);

@@ -125,7 +125,7 @@ export class TransactionController {
     }
     if (source.id === destination.id)
       throw new BadRequestException('同じ口座には送金できません');
-    await this.transactionService.createTransaction(
+    const transaction = await this.transactionService.createTransaction(
       source,
       { id: destination.id, role: 'USER' },
       amount,
@@ -135,6 +135,6 @@ export class TransactionController {
       } as Prisma.InputJsonValue,
       { id: ownerId, role: actor.role, allowOwnedAccounts: !!sessionUser },
     );
-    return { message: 'Transaction completed' };
+    return { message: 'Transaction completed', transactionId: transaction.id };
   }
 }
