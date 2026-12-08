@@ -15,8 +15,8 @@ type DayRow = {
 export type PublicStatisticsDay = {
   date: string;
   circulatingAmount: string | null;
-  accountCount: number;
-  openedAccountCount: number;
+  accountCount: number | null;
+  openedAccountCount: number | null;
   transactionCount: number;
   transactionAmount: string;
   issuedAmount: string | null;
@@ -27,6 +27,7 @@ export type PublicStatistics = {
   startDate: string;
   endDate: string;
   ledgerStartDate: string | null;
+  accountHistoryStartDate: string | null;
   totals: Omit<PublicStatisticsDay, 'date' | 'openedAccountCount'>;
   days: PublicStatisticsDay[];
 };
@@ -86,10 +87,14 @@ export class PublicStatisticsService {
             : tokyoDate(new Date(cutoff.getTime() - Number(period) * DAY));
         const start = new Date(startDate + 'T00:00:00+09:00');
         const [migration] = await tx.$queryRaw<
-          { finished: Date | null }[]
+          { finished: Date | null; accountsFinished: Date | null }[]
         >(Prisma.sql`
-          SELECT min(finished_at) AS finished FROM _prisma_migrations
-          WHERE migration_name = ${LEDGER_MIGRATION} AND rolled_back_at IS NULL`);
+          SELECT min(finished_at) FILTER (WHERE migration_name = ${LEDGER_MIGRATION}) AS finished,
+            min(finished_at) FILTER (WHERE migration_name = '20261208031000_multiple_accounts') AS "accountsFinished"
+          FROM _prisma_migrations WHERE rolled_back_at IS NULL`);
+        const accountHistoryStartDate = migration?.accountsFinished
+          ? tokyoDate(migration.accountsFinished)
+          : null;
         let ledgerStartDate: string | null = null;
         if (migration?.finished) {
           const day = new Date(
@@ -161,8 +166,14 @@ export class PublicStatisticsService {
           }
           days.push({
             date,
-            accountCount: accounts,
-            openedAccountCount: count,
+            accountCount:
+              accountHistoryStartDate && date >= accountHistoryStartDate
+                ? accounts
+                : null,
+            openedAccountCount:
+              accountHistoryStartDate && date > accountHistoryStartDate
+                ? count
+                : null,
             circulatingAmount: null,
             transactionCount: row?.transactionCount ?? 0,
             transactionAmount: row
@@ -198,9 +209,14 @@ export class PublicStatisticsService {
           startDate,
           endDate,
           ledgerStartDate,
+          accountHistoryStartDate,
           totals: {
             circulatingAmount,
-            accountCount,
+            accountCount:
+              migration?.accountsFinished &&
+              migration.accountsFinished <= cutoff
+                ? accountCount
+                : null,
             transactionCount,
             transactionAmount: decimal(transactionAmount),
             issuedAmount: hasLedger ? decimal(issuedAmount) : null,

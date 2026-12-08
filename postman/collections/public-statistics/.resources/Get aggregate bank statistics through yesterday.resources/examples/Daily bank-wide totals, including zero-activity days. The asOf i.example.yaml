@@ -24,6 +24,7 @@ response:
         "startDate": "2026-11-09",
         "endDate": "2026-12-08",
         "ledgerStartDate": "2026-09-01",
+        "accountHistoryStartDate": "2026-08-06",
         "totals": {
           "circulatingAmount": "114521.5",
           "accountCount": 3,

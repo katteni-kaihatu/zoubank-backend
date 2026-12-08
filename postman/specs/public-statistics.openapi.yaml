@@ -9,6 +9,8 @@ info:
     amounts are decimal strings. Results are cached for five minutes per period.
     Ordinary account counts exclude BOT and ADMIN accounts, including all owned
     USER accounts separately. Historical counts use the currently assigned role.
+    Account history before the account-creation-date migration is unknown. Opening
+    counts on that migration day are also unknown because old accounts were backfilled.
     Transfer totals count TRANSFER and REFUND rows once and exclude BURN rows.
     Issuance, burn and circulation history are only available from the first full
     Japan day after the balance-free-bot ledger migration completed. Earlier
@@ -49,7 +51,7 @@ components:
       required: [circulatingAmount, accountCount, transactionCount, transactionAmount, issuedAmount, burnedAmount]
       properties:
         circulatingAmount: { $ref: '#/components/schemas/OptionalAmount' }
-        accountCount: { type: integer, minimum: 0 }
+        accountCount: { type: integer, minimum: 0, nullable: true }
         transactionCount: { type: integer, minimum: 0 }
         transactionAmount: { $ref: '#/components/schemas/Amount' }
         issuedAmount: { $ref: '#/components/schemas/OptionalAmount' }
@@ -61,8 +63,8 @@ components:
       properties:
         date: { type: string, format: date }
         circulatingAmount: { $ref: '#/components/schemas/OptionalAmount' }
-        accountCount: { type: integer, minimum: 0 }
-        openedAccountCount: { type: integer, minimum: 0 }
+        accountCount: { type: integer, minimum: 0, nullable: true }
+        openedAccountCount: { type: integer, minimum: 0, nullable: true }
         transactionCount: { type: integer, minimum: 0 }
         transactionAmount: { $ref: '#/components/schemas/Amount' }
         issuedAmount: { $ref: '#/components/schemas/OptionalAmount' }
@@ -70,11 +72,12 @@ components:
     Statistics:
       type: object
       additionalProperties: false
-      required: [asOf, startDate, endDate, ledgerStartDate, totals, days]
+      required: [asOf, startDate, endDate, ledgerStartDate, accountHistoryStartDate, totals, days]
       properties:
         asOf: { type: string, format: date-time }
         startDate: { type: string, format: date }
         endDate: { type: string, format: date }
         ledgerStartDate: { type: string, format: date, nullable: true }
+        accountHistoryStartDate: { type: string, format: date, nullable: true }
         totals: { $ref: '#/components/schemas/Totals' }
         days: { type: array, items: { $ref: '#/components/schemas/Day' } }

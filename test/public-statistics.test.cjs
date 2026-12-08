@@ -48,8 +48,9 @@ test('public statistics on isolated PostgreSQL', async (t) => {
   await db.user.deleteMany({ where: { ownerId: { not: null } } });
   await db.user.deleteMany();
   const originalMigration =
-    await db.$queryRaw`SELECT finished_at FROM _prisma_migrations WHERE migration_name='20261208194942_balance_free_bots'`;
+    await db.$queryRaw`SELECT migration_name, finished_at FROM _prisma_migrations WHERE migration_name IN ('20261208194942_balance_free_bots','20261208031000_multiple_accounts')`;
   await db.$executeRaw`UPDATE _prisma_migrations SET finished_at=${new Date(at(100).getTime() + 1000)} WHERE migration_name='20261208194942_balance_free_bots'`;
+  await db.$executeRaw`UPDATE _prisma_migrations SET finished_at=${at(125)} WHERE migration_name='20261208031000_multiple_accounts'`;
   for (const [id, role, age, balance, ownerId] of [
     ['private-alice', 'USER', 120, '1000.3', null],
     ['private-bob', 'USER', 115, '0', null],
@@ -160,6 +161,7 @@ test('public statistics on isolated PostgreSQL', async (t) => {
       async () => {
         const { body } = await request('?period=365');
         assert.deepEqual(Object.keys(body).sort(), [
+          'accountHistoryStartDate',
           'asOf',
           'days',
           'endDate',
@@ -236,6 +238,29 @@ test('public statistics on isolated PostgreSQL', async (t) => {
           assert(result.days.every((day) => day.circulatingAmount === null));
         } finally {
           await db.$executeRaw`UPDATE _prisma_migrations SET finished_at=${new Date(at(100).getTime() + 1000)} WHERE migration_name='20261208194942_balance_free_bots'`;
+        }
+      },
+    );
+    await t.test(
+      'backfilled account dates never create a false historical zero',
+      async () => {
+        await db.$executeRaw`UPDATE _prisma_migrations SET finished_at=${new Date(at(1).getTime() + 1000)} WHERE migration_name='20261208031000_multiple_accounts'`;
+        try {
+          const result = await new PublicStatisticsService(db).statistics({});
+          assert.equal(result.totals.accountCount, 3);
+          assert.equal(result.accountHistoryStartDate, tokyoDate(at(1)));
+          assert(
+            result.days
+              .slice(0, -1)
+              .every(
+                (day) =>
+                  day.accountCount === null && day.openedAccountCount === null,
+              ),
+          );
+          assert.equal(result.days.at(-1).accountCount, 3);
+          assert.equal(result.days.at(-1).openedAccountCount, null);
+        } finally {
+          await db.$executeRaw`UPDATE _prisma_migrations SET finished_at=${at(125)} WHERE migration_name='20261208031000_multiple_accounts'`;
         }
       },
     );
@@ -323,7 +348,7 @@ test('public statistics on isolated PostgreSQL', async (t) => {
     }
   } finally {
     for (const record of originalMigration)
-      await db.$executeRaw`UPDATE _prisma_migrations SET finished_at=${record.finished_at} WHERE migration_name='20261208194942_balance_free_bots'`;
+      await db.$executeRaw`UPDATE _prisma_migrations SET finished_at=${record.finished_at} WHERE migration_name=${record.migration_name}`;
     await app.close();
   }
 });

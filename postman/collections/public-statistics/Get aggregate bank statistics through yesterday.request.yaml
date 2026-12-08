@@ -19,7 +19,7 @@ scripts:
       pm.test('Available without authentication', () => pm.response.to.have.status(200));
       const result = pm.response.json();
       pm.test('Only bank-wide fields are exposed', () => {
-        pm.expect(Object.keys(result).sort()).to.deep.equal(['asOf','days','endDate','ledgerStartDate','startDate','totals']);
+        pm.expect(Object.keys(result).sort()).to.deep.equal(['accountHistoryStartDate','asOf','days','endDate','ledgerStartDate','startDate','totals']);
         for (const day of result.days) pm.expect(Object.keys(day).sort()).to.deep.equal(['accountCount','burnedAmount','circulatingAmount','date','issuedAmount','openedAccountCount','transactionAmount','transactionCount']);
       });
       pm.test('Daily period ends before today in Japan', () => {
@@ -40,3 +40,9 @@ scripts:
         }
       });
       pm.test('Shared response is briefly cacheable', () => pm.expect(pm.response.headers.get('Cache-Control')).to.equal('public, max-age=300'));
+      pm.test('Backfilled accounts are not mistaken for new registrations', () => {
+        for (const day of result.days) {
+          if (result.accountHistoryStartDate === null || day.date < result.accountHistoryStartDate) pm.expect(day.accountCount).to.equal(null);
+          if (result.accountHistoryStartDate === null || day.date <= result.accountHistoryStartDate) pm.expect(day.openedAccountCount).to.equal(null);
+        }
+      });
