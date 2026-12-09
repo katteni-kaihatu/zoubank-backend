@@ -722,12 +722,42 @@ export class ResoniteWalletService {
             })
             .join('\n──────────\n');
 
+    const formatCommaInt = (s: string) =>
+      s.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+    const flatRows: Record<string, string> = {};
+    for (let i = 0; i < 5; i++) {
+      const it = items[i];
+      if (!it) {
+        flatRows[`r${i}Dir`] = '';
+        flatRows[`r${i}Title`] = '';
+        flatRows[`r${i}Meta`] = '';
+        flatRows[`r${i}Amt`] = '';
+      } else {
+        const cleanMemo = it.memo.replace(/[\r\n]+/g, ' ').trim();
+        const shortMemo =
+          cleanMemo.length > 22 ? `${cleanMemo.slice(0, 21)}…` : cleanMemo;
+        const shortDate = it.date.length >= 16 ? it.date.slice(5, 16) : it.date;
+        flatRows[`r${i}Dir`] = it.isSender ? 'send' : 'recv';
+        flatRows[`r${i}Title`] =
+          it.counterpart.length > 22
+            ? `${it.counterpart.slice(0, 21)}…`
+            : it.counterpart;
+        flatRows[`r${i}Meta`] = shortMemo
+          ? `${shortDate} · ${shortMemo}`
+          : shortDate;
+        flatRows[`r${i}Amt`] =
+          `${it.isSender ? '-' : '+'}${formatCommaInt(it.amount)} 🐘`;
+      }
+    }
+
     return {
       accountId: account.id,
       page: rawPage,
       limit: rawLimit,
       total,
       totalPages,
+      ...flatRows,
       displayText,
       items,
     };
