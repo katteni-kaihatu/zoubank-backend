@@ -25,6 +25,10 @@ import { AccountActivityController } from './user/account-activity.controller';
 import { AccountActivityService } from './user/account-activity.service';
 import { PublicStatisticsController } from './statistics/public-statistics.controller';
 import { PublicStatisticsService } from './statistics/public-statistics.service';
+import { ResoniteWalletController } from './resonite-wallet/resonite-wallet.controller';
+import { ResoniteWalletService } from './resonite-wallet/resonite-wallet.service';
+import { ResoniteBotService } from './resonite-wallet/resonite-bot.service';
+import { WalletStoreService } from './resonite-wallet/wallet-store.service';
 
 @Module({
   imports: [ConfigModule.forRoot()],
@@ -41,6 +45,7 @@ import { PublicStatisticsService } from './statistics/public-statistics.service'
     WalletProfileController,
     AccountActivityController,
     PublicStatisticsController,
+    ResoniteWalletController,
   ],
   providers: [
     PrismaService,
@@ -55,6 +60,9 @@ import { PublicStatisticsService } from './statistics/public-statistics.service'
     WalletProfileService,
     AccountActivityService,
     PublicStatisticsService,
+    WalletStoreService,
+    ResoniteBotService,
+    ResoniteWalletService,
   ],
 })
 export class AppModule {}

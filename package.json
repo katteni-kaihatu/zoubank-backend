@@ -5,7 +5,9 @@
   "author": "",
   "private": true,
   "license": "UNLICENSED",
-  "volta": {"node": "24.23.0"},
+  "volta": {
+    "node": "24.23.0"
+  },
   "scripts": {
     "dev:local": "node scripts/dev.mjs",
     "dev:stop-db": "docker compose -f compose.dev.yml stop",
@@ -25,6 +27,7 @@
     "test:accounts": "node --test --test-concurrency=1 test/identity.test.cjs test/accounts.test.cjs test/account-migration.test.cjs test/recipient.test.cjs"
   },
   "dependencies": {
+    "@microsoft/signalr": "^11.0.0",
     "@nestjs/common": "12.6.3",
     "@nestjs/config": "12.1.1",
     "@nestjs/core": "12.6.3",
@@ -33,10 +36,10 @@
     "connect-redis": "^7.1.1",
     "express-session": "^1.18.0",
     "jose": "^5.10.0",
+    "prisma": "6.19.3",
     "redis": "^4.6.13",
     "reflect-metadata": "^0.2.0",
-    "rxjs": "^7.8.1",
-    "prisma": "6.19.3"
+    "rxjs": "^7.8.1"
   },
   "devDependencies": {
     "@nestjs/cli": "^10.0.0",
