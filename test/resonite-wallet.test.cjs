@@ -175,14 +175,13 @@ function createHarness() {
   };
 }
 
-test('same-origin web confirmation flow: start -> info -> approve with 4-digit code -> single-use poll -> 3h token', async () => {
+test('same-origin web confirmation flow: start -> info -> one-click approve -> single-use poll -> 3h token', async () => {
   const h = createHarness();
   const started = await h.service.startBrowserAuth({
     resoniteUserId: 'U-alice',
   });
   assert.ok(started.loginId);
   assert.ok(started.pollSecret);
-  assert.match(started.confirmCode, /^\d{4}$/);
   assert.equal(
     started.authUrl,
     `https://zoubank.resonite.love/wallet-confirm?loginId=${encodeURIComponent(started.loginId)}`,
@@ -207,29 +206,25 @@ test('same-origin web confirmation flow: start -> info -> approve with 4-digit c
     () =>
       h.service.approveBrowserAuth('acc_mallory', {
         loginId: started.loginId,
-        confirmCode: started.confirmCode,
       }),
     { status: 403 },
   );
 
-  // Wrong confirmCode rejected
-  const wrongCode = started.confirmCode === '0000' ? '1111' : '0000';
+  // Correct user approves in one click
+  assert.deepEqual(
+    await h.service.approveBrowserAuth('acc_main', {
+      loginId: started.loginId,
+    }),
+    { ok: true },
+  );
+
+  // Double-approve rejected (already authenticated)
   await assert.rejects(
     () =>
       h.service.approveBrowserAuth('acc_main', {
         loginId: started.loginId,
-        confirmCode: wrongCode,
       }),
-    { status: 400 },
-  );
-
-  // Correct user + confirmCode approves
-  assert.deepEqual(
-    await h.service.approveBrowserAuth('acc_main', {
-      loginId: started.loginId,
-      confirmCode: started.confirmCode,
-    }),
-    { ok: true },
+    { status: 404 },
   );
 
   // Poll returns 3-hour token once
@@ -250,32 +245,6 @@ test('same-origin web confirmation flow: start -> info -> approve with 4-digit c
       pollSecret: started.pollSecret,
     }),
     { status: 'expired' },
-  );
-});
-
-test('web confirmation locks out after 5 wrong confirmCode attempts', async () => {
-  const h = createHarness();
-  const started = await h.service.startBrowserAuth({
-    resoniteUserId: 'U-alice',
-  });
-  const wrongCode = started.confirmCode === '0000' ? '1111' : '0000';
-  for (let i = 0; i < 5; i++) {
-    await assert.rejects(
-      () =>
-        h.service.approveBrowserAuth('acc_main', {
-          loginId: started.loginId,
-          confirmCode: wrongCode,
-        }),
-      { status: 400 },
-    );
-  }
-  await assert.rejects(
-    () =>
-      h.service.approveBrowserAuth('acc_main', {
-        loginId: started.loginId,
-        confirmCode: started.confirmCode,
-      }),
-    { status: 404 },
   );
 });
 

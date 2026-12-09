@@ -26,7 +26,6 @@ import { WalletStoreService } from './wallet-store.service';
 const DEFAULT_WALLET_TOKEN_TTL_SECONDS = 3 * 60 * 60; // 3 hours
 const AUTH_CHALLENGE_TTL_SECONDS = 5 * 60; // 5 minutes
 const AUTH_RESOLVED_TTL_SECONDS = 3 * 60; // 3 minutes for client poll
-const AUTH_APPROVE_MAX_TRIES = 5;
 const AUTH_START_USER_HOURLY_LIMIT = 20;
 const AUTH_START_GLOBAL_HOURLY_LIMIT = 1000;
 const OTP_TTL_SECONDS = 5 * 60; // 5 minutes
@@ -45,7 +44,6 @@ type BrowserLoginEntry =
       status: 'pending';
       expectedResoniteUserId: string;
       pollSecretHash: string;
-      confirmCodeHash: string;
     }
   | {
       status: 'authenticated';
@@ -164,10 +162,6 @@ export class ResoniteWalletService {
 
   private loginKey(loginId: string): string {
     return `zoubank:rwallet:login:${loginId}`;
-  }
-
-  private loginTriesKey(loginId: string): string {
-    return `zoubank:rwallet:login-tries:${loginId}`;
   }
 
   private otpKey(challengeId: string): string {
@@ -314,7 +308,7 @@ export class ResoniteWalletService {
   }
 
   // =========================================================================
-  // Method A: Same-Origin Web Confirmation (with 4-digit confirmCode)
+  // Method A: Same-Origin Web Confirmation (One-Click KokoAuth Approval)
   // =========================================================================
 
   async startBrowserAuth(body: Record<string, unknown>) {
@@ -338,13 +332,11 @@ export class ResoniteWalletService {
 
     const loginId = randomBytes(24).toString('base64url');
     const pollSecret = randomBytes(24).toString('base64url');
-    const confirmCode = String(randomInt(10_000)).padStart(4, '0');
 
     const entry: BrowserLoginEntry = {
       status: 'pending',
       expectedResoniteUserId: resoniteUserId,
       pollSecretHash: sha256Hex(pollSecret),
-      confirmCodeHash: hmacHex(this.getHmacSecret(), loginId, confirmCode),
     };
     await this.store.setJson(
       this.loginKey(loginId),
@@ -357,7 +349,6 @@ export class ResoniteWalletService {
     return {
       loginId,
       pollSecret,
-      confirmCode,
       authUrl,
       expiresIn: AUTH_CHALLENGE_TTL_SECONDS,
     };
@@ -398,11 +389,6 @@ export class ResoniteWalletService {
       throw new UnauthorizedException('ログインしてください');
     }
     const loginId = this.validateChallengeId(body?.loginId, 'loginId');
-    const rawCode =
-      typeof body?.confirmCode === 'string' ? body.confirmCode.trim() : '';
-    if (!/^\d{4}$/.test(rawCode)) {
-      throw new BadRequestException('確認コードは4桁の数字で入力してください');
-    }
 
     const stored = await this.store.getJson<BrowserLoginEntry>(
       this.loginKey(loginId),
@@ -421,33 +407,6 @@ export class ResoniteWalletService {
       throw new ForbiddenException(
         'ログイン中の🐘銀行アカウントとResoniteユーザーが一致しません',
       );
-    }
-
-    // Atomic try counter prevents parallel brute-forcing of the 4-digit code.
-    const tries = await this.store.incrementWithTtl(
-      this.loginTriesKey(loginId),
-      AUTH_CHALLENGE_TTL_SECONDS,
-    );
-    if (tries > AUTH_APPROVE_MAX_TRIES) {
-      await Promise.all([
-        this.store.delete(this.loginKey(loginId)),
-        this.store.delete(this.loginTriesKey(loginId)),
-      ]);
-      throw new UnauthorizedException(
-        '確認コードの試行回数を超えました。最初からやり直してください',
-      );
-    }
-
-    const expectedHash = stored.value.confirmCodeHash;
-    const actualHash = hmacHex(this.getHmacSecret(), loginId, rawCode);
-    if (!safeHexEqual(expectedHash, actualHash)) {
-      if (tries >= AUTH_APPROVE_MAX_TRIES) {
-        await Promise.all([
-          this.store.delete(this.loginKey(loginId)),
-          this.store.delete(this.loginTriesKey(loginId)),
-        ]);
-      }
-      throw new BadRequestException('確認コードが一致しません');
     }
 
     // Compute ownerId before updating loginKey so no empty gap exists for concurrent polls.
@@ -470,7 +429,6 @@ export class ResoniteWalletService {
       } satisfies BrowserLoginEntry,
       AUTH_RESOLVED_TTL_SECONDS,
     );
-    await this.store.delete(this.loginTriesKey(loginId));
 
     return { ok: true };
   }
