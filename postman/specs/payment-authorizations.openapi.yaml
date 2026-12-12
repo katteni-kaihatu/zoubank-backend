@@ -1,0 +1,209 @@
+openapi: 3.0.3
+info:
+  title: Creator applications and payment authorizations
+  version: 0.1.0
+  description: |
+    Session-authenticated owners register an application against an owned USER or
+    approved BOT account. Application keys never grant payer authority by themselves.
+    A bank session approves a payment-bound authorization request, atomically adding
+    allowance and paying the pending payment. The application key may subsequently
+    spend that payer's allowance for the same application, recipient and source account.
+    Authorization IDs are resource IDs, not bearer credentials. No user grant token
+    is exposed to frontend code. USER applications reserve max(stake,rewardLimit)
+    until settlement/refund and cannot offer uncapped bonus rewards. BOT applications
+    retain issuer behavior. Refunds restore consumed allowance once; rewards do not.
+servers:
+  - url: http://127.0.0.1:53451
+paths:
+  /applications:
+    get:
+      operationId: listOwnedApplications
+      security: [{bankSession: []}]
+      responses:
+        '200':
+          description: Owned applications, excluding API key hashes
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Application'}}
+    post:
+      operationId: registerApplication
+      security: [{bankSession: []}]
+      description: Same-bank Origin required. Keys are returned once. ADMIN wallets forbidden.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, walletId, returnUrl]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 80}
+                walletId: {type: string}
+                returnUrl: {type: string, format: uri}
+      responses:
+        '201':
+          description: Application and one-time API key
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [application, apiKey]
+                properties:
+                  application: {$ref: '#/components/schemas/Application'}
+                  apiKey: {type: string, description: Returned once; keep on the application server}
+        '400': {description: Invalid input}
+        '404': {description: Not owned}
+  /applications/{id}:
+    parameters: [{$ref: '#/components/parameters/id'}]
+    delete:
+      operationId: disableApplication
+      security: [{bankSession: []}]
+      responses: {'200': {description: Disabled}, '409': {description: Nonterminal payments must be resolved first}}
+  /payments/{id}/authorization:
+    parameters: [{$ref: '#/components/parameters/id'}]
+    get:
+      operationId: getPaymentAuthorization
+      security: [{applicationKey: []}]
+      responses:
+        '200':
+          description: Matching authorization, or empty required state
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AvailableAuthorization'}
+        '404': {description: Payment not owned by application}
+  /payments/{id}/approve-with-authorization:
+    parameters: [{$ref: '#/components/parameters/id'}]
+    post:
+      operationId: approveAuthorizedPayment
+      security: [{applicationKey: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [authorizationId]
+              properties: {authorizationId: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Existing payment representation; a retry never consumes allowance twice
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Payment'}
+        '409': {description: PAYMENT_AUTHORIZATION_REQUIRED or PAYMENT_AUTHORIZATION_LIMIT_EXCEEDED; no debit or allowance change}
+  /payment-authorizations:
+    get:
+      operationId: listPayerAuthorizations
+      security: [{bankSession: []}]
+      responses: {'200': {description: Owner authorizations with application/source names and remaining allowance}}
+  /payment-authorizations/{id}:
+    parameters: [{$ref: '#/components/parameters/id'}]
+    delete:
+      operationId: revokePaymentAuthorization
+      security: [{bankSession: []}]
+      responses: {'200': {description: 'Revoked, idempotently; refunds cannot reactivate it'}}
+  /payment-authorizations/requests:
+    post:
+      operationId: requestPaymentAuthorization
+      security: [{applicationKey: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reference, paymentId, additionalAmount]
+              properties:
+                reference: {type: string, format: uuid}
+                paymentId: {type: string, format: uuid}
+                authorizationId: {type: string, format: uuid}
+                additionalAmount: {type: integer, minimum: 1, maximum: 1000000}
+                perPaymentLimit: {type: integer, minimum: 1, maximum: 10000, default: 500}
+                validDays: {type: integer, minimum: 1, maximum: 365, default: 30}
+      responses:
+        '201':
+          description: Immutable reference retries return the same request
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, confirmationUrl, expiresAt]
+                properties:
+                  id: {type: string, format: uuid}
+                  confirmationUrl: {type: string, format: uri}
+                  expiresAt: {type: string, format: date-time}
+        '409': {description: Reference reused with different terms}
+  /payment-authorizations/requests/{id}:
+    parameters: [{$ref: '#/components/parameters/id'}]
+    get:
+      operationId: readAuthorizationConsent
+      security: [{bankSession: []}]
+      responses: {'200': {description: 'Immutable terms and pending payment, visible only to its verified payer'}, '404': {description: Not payer}}
+  /payment-authorizations/requests/{id}/approve:
+    parameters: [{$ref: '#/components/parameters/id'}]
+    post:
+      operationId: consentAndPay
+      security: [{bankSession: []}]
+      description: |
+        Same-bank Origin required. New grants require an owned USER accountId.
+        Top-ups cannot change source, per-payment limit or expiry. Grant, account,
+        payment and request updates commit atomically. Insufficient balance or an
+        expired payment rolls back the entire operation. Retry adds allowance once.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties: {accountId: {type: string}}
+      responses: {'200': {description: Authorization and paid payment}, '409': {description: Expired/revoked authorization or payment; no changes}}
+components:
+  schemas:
+    Payment:
+      type: object
+      required: [id, reference, applicationName, title, description, stake, rewardLimit, status, payout, bonusPercent, bonusCount, expiresAt, returnUrl]
+      properties:
+        id: {type: string, format: uuid}
+        reference: {type: string, format: uuid}
+        applicationName: {type: string}
+        title: {type: string}
+        description: {type: string, nullable: true}
+        stake: {type: integer}
+        rewardLimit: {type: integer}
+        status: {type: string, enum: [PENDING, PAID, STARTED, SETTLED, REFUNDED, CANCELLED]}
+        payout: {type: number, nullable: true}
+        bonusPercent: {type: integer}
+        bonusCount: {type: integer}
+        expiresAt: {type: string, format: date-time}
+        returnUrl: {type: string, format: uri}
+    Application:
+      type: object
+      required: [id, name, walletId, returnUrl, enabled, maxStake, maxReward, maxBonusPercent, createdAt]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        walletId: {type: string}
+        returnUrl: {type: string, format: uri}
+        enabled: {type: boolean}
+        maxStake: {type: integer}
+        maxReward: {type: integer}
+        maxBonusPercent: {type: integer}
+        createdAt: {type: string, format: date-time}
+    AvailableAuthorization:
+      type: object
+      required: [id, ready, remaining, perPaymentLimit, accountName, expiresAt]
+      properties:
+        id: {type: string, format: uuid, nullable: true}
+        ready: {type: boolean}
+        remaining: {type: integer, minimum: 0}
+        perPaymentLimit: {type: integer, minimum: 0}
+        accountName: {type: string, nullable: true}
+        expiresAt: {type: string, format: date-time, nullable: true}
+  parameters:
+    id: {name: id, in: path, required: true, schema: {type: string}}
+  securitySchemes:
+    bankSession: {type: apiKey, in: cookie, name: zoubank-session}
+    applicationKey: {type: http, scheme: bearer}

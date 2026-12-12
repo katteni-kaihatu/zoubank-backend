@@ -1,0 +1,15 @@
+$kind: http-request
+name: Anonymous approval cannot grant spending authority
+method: POST
+url: '{{baseUrl}}/payment-authorizations/requests/00000000-0000-0000-0000-000000000000/approve'
+headers:
+  Content-Type: application/json
+  Origin: '{{bankOrigin}}'
+body:
+  type: json
+  content: '{}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Only a payer session may approve consent', () => pm.response.to.have.status(401));

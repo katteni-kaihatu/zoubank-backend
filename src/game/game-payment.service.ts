@@ -105,6 +105,15 @@ export class GamePaymentService {
   }
 
   async create(application: GameApplication, data: Record<string, unknown>) {
+    if (!application.enabled)
+      throw new ConflictException('Application disabled');
+    const wallet = await this.db.user.findUnique({
+      where: { id: application.walletId },
+    });
+    if (wallet?.role === 'USER' && data && Number(data.bonusPercent ?? 0) !== 0)
+      throw new BadRequestException(
+        'Funded applications cannot offer uncapped bonuses',
+      );
     if (
       !data ||
       Object.keys(data).some(
@@ -236,7 +245,7 @@ export class GamePaymentService {
       },
       {
         kind: kind === '返金' ? 'REFUND' : 'TRANSFER',
-        issue: issue || kind === '返金',
+        issue: issue || (kind === '返金' && payment.fundingMode === 'ISSUER'),
       },
     );
   }
@@ -253,47 +262,110 @@ export class GamePaymentService {
     const sourceId =
       typeof data.accountId === 'string' ? data.accountId : ownerId;
     await this.users.getOwnedAccount(actorId, sourceId);
-    return this.db.$transaction(async (tx) => {
-      const payment = await this.locked(tx, id);
-      // Recheck the verified Auth alias under the same transaction that moves money.
-      const alias = await tx.userAlias.findUnique({
-        where: { key: `auth:${payment.payerAuthId}` },
-      });
-      const expected = await tx.user.findFirst({
-        where: alias
-          ? { id: alias.userId }
-          : { authUserId: payment.payerAuthId },
-      });
-      const source = await tx.user.findUnique({ where: { id: sourceId } });
-      if (
-        !expected ||
-        !source ||
-        (source.ownerId ?? source.id) !== (expected.ownerId ?? expected.id)
-      )
-        throw new NotFoundException();
-      if (payment.status !== 'PENDING') {
-        if (payment.payerId !== sourceId) throw new ConflictException();
-        return this.describe(payment);
-      }
-      if (
-        !payment.application.enabled ||
-        payment.expiresAt.getTime() <= Date.now()
-      )
-        throw new ConflictException('Payment expired');
-      const bot = await tx.user.findUnique({
-        where: { id: payment.application.walletId },
-      });
-      if (bot?.role !== 'BOT')
-        throw new ConflictException('Game wallet unavailable');
-      await this.move(tx, payment, sourceId, bot.id, payment.stake, '参加費');
-      return this.describe(
-        await tx.gamePayment.update({
-          where: { id },
-          data: { status: 'PAID', payerId: sourceId },
-          include: { application: true },
-        }),
-      );
+    return this.db.$transaction((tx) => this.approveWithin(tx, id, sourceId));
+  }
+
+  async approveWithin(
+    tx: Prisma.TransactionClient,
+    id: string,
+    sourceId: string,
+    authorizationId?: string,
+  ) {
+    const payment = await this.locked(tx, id);
+    if (authorizationId) {
+      await tx.$queryRaw`SELECT id FROM "PaymentAuthorization" WHERE id=${authorizationId} FOR UPDATE`;
+    }
+    // Recheck the verified Auth alias under the same transaction that moves money.
+    const alias = await tx.userAlias.findUnique({
+      where: { key: `auth:${payment.payerAuthId}` },
     });
+    const expected = await tx.user.findFirst({
+      where: alias ? { id: alias.userId } : { authUserId: payment.payerAuthId },
+    });
+    const source = await tx.user.findUnique({ where: { id: sourceId } });
+    if (
+      !expected ||
+      !source ||
+      (source.ownerId ?? source.id) !== (expected.ownerId ?? expected.id)
+    )
+      throw new NotFoundException();
+    if (payment.status !== 'PENDING') {
+      if (payment.payerId !== sourceId) throw new ConflictException();
+      if (authorizationId && payment.authorizationId !== authorizationId)
+        throw new ConflictException();
+      return this.describe(payment);
+    }
+    if (
+      !payment.application.enabled ||
+      payment.expiresAt.getTime() <= Date.now()
+    )
+      throw new ConflictException('Payment expired');
+    const ids = [sourceId, payment.application.walletId].sort();
+    await tx.$queryRaw(
+      Prisma.sql`SELECT id FROM "User" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`,
+    );
+    const payer = await tx.user.findUnique({ where: { id: sourceId } });
+    if (
+      !payer ||
+      (payer.ownerId ?? payer.id) !== (expected.ownerId ?? expected.id)
+    )
+      throw new NotFoundException();
+    const bot = await tx.user.findUnique({
+      where: { id: payment.application.walletId },
+    });
+    if (!bot || !['BOT', 'USER'].includes(bot.role))
+      throw new ConflictException('Game wallet unavailable');
+    if (authorizationId) {
+      const grant = await tx.paymentAuthorization.findUnique({
+        where: { id: authorizationId },
+      });
+      if (
+        !grant ||
+        grant.applicationId !== payment.applicationId ||
+        grant.ownerId !== (expected.ownerId ?? expected.id) ||
+        grant.accountId !== sourceId ||
+        grant.revokedAt ||
+        grant.expiresAt.getTime() <= Date.now() ||
+        payer.role !== 'USER'
+      )
+        throw new ConflictException('PAYMENT_AUTHORIZATION_REQUIRED');
+      if (
+        payment.stake > grant.perPaymentLimit ||
+        payment.stake > grant.totalLimit - grant.used
+      )
+        throw new ConflictException('PAYMENT_AUTHORIZATION_LIMIT_EXCEEDED');
+      await tx.paymentAuthorization.update({
+        where: { id: grant.id },
+        data: { used: { increment: payment.stake } },
+      });
+    }
+    if (bot.role === 'USER' && payment.bonusPercent !== 0)
+      throw new ConflictException('Funded applications cannot offer bonuses');
+    await this.move(tx, payment, sourceId, bot.id, payment.stake, '参加費');
+    const reserved =
+      bot.role === 'USER' ? Math.max(payment.stake, payment.rewardLimit) : 0;
+    if (reserved) {
+      const funded = await tx.user.findUniqueOrThrow({ where: { id: bot.id } });
+      if (funded.balance.sub(funded.reservedBalance).lessThan(reserved))
+        throw new ConflictException('アプリの報酬原資が不足しています');
+      await tx.user.update({
+        where: { id: bot.id },
+        data: { reservedBalance: { increment: reserved } },
+      });
+    }
+    return this.describe(
+      await tx.gamePayment.update({
+        where: { id },
+        data: {
+          status: 'PAID',
+          payerId: sourceId,
+          fundingMode: bot.role === 'BOT' ? 'ISSUER' : 'FUNDED',
+          reservedAmount: reserved,
+          authorizationId,
+        },
+        include: { application: true },
+      }),
+    );
   }
 
   async transition(
@@ -306,6 +378,14 @@ export class GamePaymentService {
     return this.db.$transaction(async (tx) => {
       const payment = await this.locked(tx, id);
       if (payment.applicationId !== app.id) throw new NotFoundException();
+      if (action === 'refund' && payment.authorizationId)
+        await tx.$queryRaw`SELECT id FROM "PaymentAuthorization" WHERE id=${payment.authorizationId} FOR UPDATE`;
+      if (payment.payerId && ['settle', 'refund'].includes(action)) {
+        const ids = [payment.payerId, payment.application.walletId].sort();
+        await tx.$queryRaw(
+          Prisma.sql`SELECT id FROM "User" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`,
+        );
+      }
       if (action === 'cancel') {
         if (payment.status !== 'PENDING') return this.describe(payment);
         return this.describe(
@@ -356,6 +436,7 @@ export class GamePaymentService {
         }
         if (payment.status !== 'STARTED' || !payment.payerId)
           throw new ConflictException();
+        await this.releaseReserve(tx, payment);
         await this.move(
           tx,
           payment,
@@ -363,7 +444,7 @@ export class GamePaymentService {
           payment.payerId,
           total,
           '報酬',
-          true,
+          payment.fundingMode === 'ISSUER',
         );
         return this.describe(
           await tx.gamePayment.update({
@@ -376,6 +457,7 @@ export class GamePaymentService {
       if (payment.status === 'REFUNDED') return this.describe(payment);
       if (!['PAID', 'STARTED'].includes(payment.status) || !payment.payerId)
         throw new ConflictException();
+      await this.releaseReserve(tx, payment);
       await this.move(
         tx,
         payment,
@@ -384,6 +466,11 @@ export class GamePaymentService {
         payment.stake,
         '返金',
       );
+      if (payment.authorizationId)
+        await tx.paymentAuthorization.update({
+          where: { id: payment.authorizationId },
+          data: { used: { decrement: payment.stake } },
+        });
       return this.describe(
         await tx.gamePayment.update({
           where: { id },
@@ -392,5 +479,18 @@ export class GamePaymentService {
         }),
       );
     });
+  }
+
+  private async releaseReserve(
+    tx: Prisma.TransactionClient,
+    payment: PaymentWithApp,
+  ) {
+    if (payment.reservedAmount.greaterThan(0)) {
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id=${payment.application.walletId} FOR UPDATE`;
+      await tx.user.update({
+        where: { id: payment.application.walletId },
+        data: { reservedBalance: { decrement: payment.reservedAmount } },
+      });
+    }
   }
 }

@@ -34,6 +34,7 @@ model User {
   APITokenHash String?
 
   balance Decimal @default(0.0)
+  reservedBalance Decimal @default(0)
 
   branchName    String
   accountNumber String
@@ -159,10 +160,46 @@ model GamePayment {
   payout Decimal?
   bonusPercent Int @default(0)
   bonusCount Int @default(0)
+  fundingMode String @default("ISSUER")
+  reservedAmount Decimal @default(0)
+  authorizationId String?
   createdAt DateTime @default(now())
   expiresAt DateTime
   updatedAt DateTime @updatedAt
 
   @@unique([applicationId, reference])
   @@index([payerAuthId, createdAt])
+}
+
+model PaymentAuthorization {
+  id              String    @id @default(uuid())
+  applicationId   String
+  ownerId         String
+  accountId       String
+  totalLimit      Int
+  used            Int       @default(0)
+  perPaymentLimit Int
+  expiresAt       DateTime
+  revokedAt       DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@index([applicationId, ownerId])
+  @@index([ownerId])
+}
+
+model PaymentAuthorizationRequest {
+  id               String    @id @default(uuid())
+  applicationId    String
+  reference        String
+  paymentId        String
+  authorizationId  String?
+  approvedAuthorizationId String?
+  additionalAmount Int
+  perPaymentLimit  Int
+  validDays        Int
+  approvedAt       DateTime?
+  expiresAt        DateTime
+  createdAt        DateTime  @default(now())
+
+  @@unique([applicationId, reference])
 }

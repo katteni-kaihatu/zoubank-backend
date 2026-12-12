@@ -1,0 +1,5 @@
+$kind: collection
+name: Creator payments and consent boundaries
+variables:
+  baseUrl: http://127.0.0.1:53451
+  bankOrigin: http://127.0.0.1:53450

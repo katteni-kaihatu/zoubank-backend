@@ -5,6 +5,7 @@ KokoAuthでログインして使う、コミュニティ向けのポイント銀
 ## ドキュメント
 
 - [APIと支払い連携のガイド](docs/API.md)
+- [アプリ登録と支払い許可](docs/PAYMENT-AUTHORIZATIONS.md)
 - [支払いAPIのOpenAPI仕様](postman/specs/game-payments.openapi.yaml)
 - [複数口座と送金先](MULTIPLE-ACCOUNTS.md)
 - [ローカル開発](DEVELOPMENT.md)

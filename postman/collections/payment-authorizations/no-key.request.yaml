@@ -1,0 +1,14 @@
+$kind: http-request
+name: Delegated payment requires an application key
+method: POST
+url: '{{baseUrl}}/payments/00000000-0000-0000-0000-000000000000/approve-with-authorization'
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: '{"authorizationId":"00000000-0000-0000-0000-000000000000"}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Knowing an authorization ID is insufficient', () => pm.response.to.have.status(401));

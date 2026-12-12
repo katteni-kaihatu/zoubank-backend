@@ -20,8 +20,9 @@ export async function recordTransferWithin(
     options.issue || source.role === 'BOT' || source.role === 'ADMIN';
   const burn = destination.role === 'BOT';
   if (!issue) {
+    const required = amount.add(source.reservedBalance ?? 0);
     const debit = await tx.user.updateMany({
-      where: { id: source.id, balance: { gte: amount } },
+      where: { id: source.id, balance: { gte: required } },
       data: { balance: { decrement: amount } },
     });
     if (debit.count !== 1)
@@ -55,6 +56,8 @@ export async function burnBalanceWithin(
   await tx.$queryRaw`SELECT id FROM "User" WHERE id=${accountId} FOR UPDATE`;
   const account = await tx.user.findUnique({ where: { id: accountId } });
   if (!account) throw new NotFoundException('Account not found');
+  if (account.reservedBalance.greaterThan(0))
+    throw new BadRequestException('進行中の支払いがある口座は変更できません');
   if (!account.balance.greaterThan(0)) return null;
   const entry = await tx.transaction.create({
     data: {

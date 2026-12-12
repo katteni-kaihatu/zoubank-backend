@@ -29,6 +29,8 @@ import { ResoniteWalletController } from './resonite-wallet/resonite-wallet.cont
 import { ResoniteWalletService } from './resonite-wallet/resonite-wallet.service';
 import { ResoniteBotService } from './resonite-wallet/resonite-bot.service';
 import { WalletStoreService } from './resonite-wallet/wallet-store.service';
+import { PaymentAuthorizationController } from './game/payment-authorization.controller';
+import { PaymentAuthorizationService } from './game/payment-authorization.service';
 
 @Module({
   imports: [ConfigModule.forRoot()],
@@ -40,6 +42,7 @@ import { WalletStoreService } from './resonite-wallet/wallet-store.service';
     TransactionController,
     ProxyController,
     GamePaymentController,
+    PaymentAuthorizationController,
     AccountAccessController,
     BankAdminController,
     WalletProfileController,
@@ -55,6 +58,7 @@ import { WalletStoreService } from './resonite-wallet/wallet-store.service';
     TransactionService,
     ProxyService,
     GamePaymentService,
+    PaymentAuthorizationService,
     ApiKeyService,
     BankAdminService,
     WalletProfileService,

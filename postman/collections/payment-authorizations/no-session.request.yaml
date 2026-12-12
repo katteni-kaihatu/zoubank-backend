@@ -1,0 +1,15 @@
+$kind: http-request
+name: Registration requires a bank session
+method: POST
+url: '{{baseUrl}}/applications'
+headers:
+  Content-Type: application/json
+  Origin: '{{bankOrigin}}'
+body:
+  type: json
+  content: '{"name":"Untrusted application","walletId":"not-owned","returnUrl":"https://game.example/"}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('An application cannot be registered anonymously', () => pm.response.to.have.status(401));
