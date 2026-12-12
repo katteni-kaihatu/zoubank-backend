@@ -354,7 +354,11 @@ export class PaymentAuthorizationService {
     const origin = process.env.BANK_PUBLIC_ORIGIN ?? process.env.APP_AUDIENCE;
     const url = new URL('/authorize-payment', origin);
     url.searchParams.set('id', request.id);
-    return { id: request.id, confirmationUrl: url.href, expiresAt: request.expiresAt.toISOString() };
+    return {
+      id: request.id,
+      confirmationUrl: url.href,
+      expiresAt: request.expiresAt.toISOString(),
+    };
   }
 
   async consent(actorId: string, id: string) {
