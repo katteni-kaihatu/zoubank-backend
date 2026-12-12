@@ -200,6 +200,41 @@ test('real bank HTTP and worker recover one paid game without duplicate money', 
     const bonusFinal = await command({ action: 'finish', id: bonusEntry.id, frame: 210, inputs: [...bonusInputs, { frame: 210, sequence: 3, operation: 'surrender', x: 225 }] });
     assert.equal(bonusFinal.phase, 'settled');
     assert.equal(Number((await db.user.findUniqueOrThrow({ where: { id: owner.id } })).balance), 2502);
+    // A score claim alone never earns a flight reward.
+    await sql.query(`UPDATE meta SET "bubbleGameSettings"=jsonb_set("bubbleGameSettings",'{flightEnabled}','true')`);
+    const forged = await command({ game: 'flight', action: 'create', authId: 'worker-fixture', stake: 100 });
+    const forgedPayment = await db.gamePayment.findFirstOrThrow({ where: { reference: forged.id } });
+    await service.approve(forgedPayment.id, owner.id, {});
+    await command({ game: 'flight', action: 'poll', id: forged.id });
+    const rejectedScore = await command({ game: 'flight', action: 'finish', id: forged.id, score: 100000 });
+    assert.equal(rejectedScore.score, 0);
+    assert.equal(rejectedScore.earned, 0);
+    // The server reproduces real input, and keeps the verified reward across a restart and retry.
+    const flight = await command({ game: 'flight', action: 'create', authId: 'worker-fixture', stake: 100 });
+    const flightPayment = await db.gamePayment.findFirstOrThrow({ where: { reference: flight.id } });
+    await service.approve(flightPayment.id, owner.id, {});
+    const begunFlight = await command({ game: 'flight', action: 'poll', id: flight.id });
+    const { FlightSimulation } = await import(pathToFileURL(path.join(root, 'packages/misskey-bubble-game/built/flight.js')).href);
+    class Pilot extends FlightSimulation {
+      fly() {
+        const gate = this.gates.find(g => g.x + 58 >= 77);
+        if (this.state === 'ready' || (this.y > gate.gapY + 8 && this.vy >= 0)) this.flap();
+        this.step();
+      }
+    }
+    const pilot = new Pilot(begunFlight.seed);
+    while (pilot.state !== 'crashed' && pilot.frame < 1000 && pilot.score < 1) pilot.fly();
+    await wait(Math.ceil(pilot.frame * 1000 / 60));
+    const proof = { frame: pilot.frame, flaps: pilot.flaps };
+    const verified = await command({ game: 'flight', action: 'progress', id: flight.id, score: 100000, ...proof });
+    assert.equal(verified.score, pilot.score);
+    await stop(worker); await startWorker();
+    const restoredFlight = await command({ game: 'flight', action: 'poll', id: flight.id });
+    assert.equal(restoredFlight.score, pilot.score);
+    const settledFlight = await command({ game: 'flight', action: 'finish', id: flight.id, ...proof });
+    assert.equal(settledFlight.earned, Math.min(pilot.score * begunFlight.unit, begunFlight.rewardLimit));
+    await command({ game: 'flight', action: 'finish', id: flight.id, score: 100000 });
+    assert.equal(await db.transaction.count({ where: { externalData: { path: ['customData', 'gamePaymentId'], equals: flightPayment.id } } }), 1 + (pilot.score > 0 ? 1 : 0));
   } finally {
     await stop(worker); await stop(bank); await sql.end(); await db.$disconnect();
   }
