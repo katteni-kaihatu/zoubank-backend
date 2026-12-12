@@ -1,0 +1,15 @@
+$kind: http-request
+name: Accept a resonite.love handle without its initial at sign
+order: 2000
+method: GET
+url: '{{baseUrl}}/accounts/resolve?recipient=fixture%40misskey.resonite.love'
+headers:
+  X-Test-User: '{{actor}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('uses the corresponding linked main account', () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json().id).to.eql(pm.variables.get('recipientId'));
+      });

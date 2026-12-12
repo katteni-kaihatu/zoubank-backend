@@ -3,6 +3,7 @@ import { normalizeName, normalizeNumber } from './account-fields';
 
 export type RecipientTarget =
   | { kind: 'address'; branchName: string; accountNumber: string }
+  | { kind: 'misskey'; username: string; host: string }
   | { kind: 'account' | 'kokoauth' | 'resonite'; id: string };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const walletId = /^[A-Za-z0-9_-]{1,128}$/;
@@ -98,6 +99,26 @@ export function parseRecipient(
       '口座番号だけでは指定できません。支店名とセットで入力してください',
     );
   if (uuid.test(input)) return { kind: 'kokoauth', id: input.toLowerCase() };
+  const handle =
+    /^@?([A-Za-z0-9_]{1,32})@([A-Za-z0-9.-]+(?::[0-9]{1,5})?)$/.exec(input);
+  if (handle) {
+    const host = handle[2].toLowerCase();
+    let url: URL;
+    try {
+      url = new URL(`https://${host}`);
+    } catch {
+      throw new BadRequestException('Misskeyのアドレスを確認してください');
+    }
+    if (
+      host.length > 259 ||
+      host !== url.host ||
+      !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[0-9]{1,5})?$/.test(
+        host,
+      )
+    )
+      throw new BadRequestException('Misskeyのアドレスを確認してください');
+    return { kind: 'misskey', username: handle[1].toLowerCase(), host };
+  }
   if (input.startsWith('U-')) {
     if (!walletId.test(input) || input.length <= 2)
       throw new BadRequestException('Resonite IDの形式を確認してください');
@@ -105,6 +126,6 @@ export function parseRecipient(
   }
   if (walletId.test(input)) return account(input);
   throw new BadRequestException(
-    '受取リンク、支店名 / 口座番号、口座ID、KokoAuth IDを入力してください',
+    '受取リンク、支店名 / 口座番号、口座ID、KokoAuth ID、Misskeyのアドレスを入力してください',
   );
 }

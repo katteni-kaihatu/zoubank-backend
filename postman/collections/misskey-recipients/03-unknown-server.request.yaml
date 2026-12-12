@@ -1,0 +1,12 @@
+$kind: http-request
+name: Reject unsupported servers before making requests
+order: 3000
+method: GET
+url: '{{baseUrl}}/accounts/resolve?recipient=%40fixture%40evil.example'
+headers:
+  X-Test-User: '{{actor}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('rejects the unsupported host', () => pm.response.to.have.status(400));

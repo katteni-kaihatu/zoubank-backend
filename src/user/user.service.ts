@@ -10,6 +10,7 @@ import { randomInt, createHash } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { mergeAuthWallets } from './account-merge';
 import { parseRecipient, RecipientTarget } from './recipient';
+import { resolveMisskeyIdentity } from './misskey-recipient';
 import {
   initialAccountName,
   normalizeName,
@@ -266,7 +267,7 @@ export class UserService {
         keys.length !== 1 ||
         typeof query.id !== 'string' ||
         !query.id ||
-        query.id.length > 128
+        query.id.length > 2048
       )
         throw new BadRequestException('Invalid recipient');
       target = parseRecipient(query.id);
@@ -285,14 +286,21 @@ export class UserService {
           },
         },
       });
-    else if (target.kind === 'kokoauth')
+    else if (target.kind === 'misskey') {
+      const identity = await resolveMisskeyIdentity(target);
+      user = await this.getUserByAuthId(identity.id);
+      if (!user && identity.resoniteUserId)
+        user = await this.getUserByResoniteUserId(identity.resoniteUserId);
+    } else if (target.kind === 'kokoauth')
       user = await this.getUserByAuthId(target.id);
     else if (target.kind === 'resonite')
       user = await this.getUserByResoniteUserId(target.id);
     else user = await this.getUserById(target.id);
     if (!user) throw new NotFoundException('送金先の口座が見つかりません');
     if (
-      (target.kind === 'kokoauth' || target.kind === 'resonite') &&
+      (target.kind === 'kokoauth' ||
+        target.kind === 'resonite' ||
+        target.kind === 'misskey') &&
       user.ownerId
     ) {
       user = await this.getUserById(user.ownerId);

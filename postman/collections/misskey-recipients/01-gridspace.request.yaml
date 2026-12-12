@@ -1,0 +1,19 @@
+$kind: http-request
+name: Resolve a GridSpace Misskey handle to the existing main account
+order: 1000
+method: GET
+url: '{{baseUrl}}/accounts/resolve?recipient=%40fixture%40misskey.grid-space.io'
+headers:
+  X-Test-User: '{{actor}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('returns the existing main account', () => {
+        pm.response.to.have.status(200);
+        const body = pm.response.json();
+        pm.expect(body.id).to.eql(pm.variables.get('recipientId'));
+        pm.expect(body.matchedBy).to.eql('misskey');
+        pm.expect(body.isMainAccount).to.eql(true);
+        pm.expect(body).not.to.have.property('authUserId');
+      });

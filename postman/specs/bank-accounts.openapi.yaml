@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Zoubank multiple accounts
-  version: 0.6.0
+  version: 0.7.0
   description: |
     A signed-in owner has one legacy/main wallet and any number of additional wallets.
     Existing wallet IDs, balances, transaction references and legacy API-token behavior remain.
@@ -65,8 +65,15 @@ paths:
       description: |
         recipient accepts a bank receive URL, branch / seven-digit number, a wallet ID,
         a KokoAuth ID (koko_<UUID>, with bare UUIDs accepted for compatibility), or a
-        Resonite U- ID. KokoAuth and Resonite IDs resolve to the
-        main account, including verified Auth aliases. URLs are parsed without fetching
+        Resonite U- ID, or a Misskey handle (@username@server, with the first @ optional).
+        KokoAuth, Resonite and Misskey identities resolve to the main account, including
+        verified Auth aliases. Misskey lookup uses only the two servers supported by
+        KokoAuth (misskey.grid-space.io and misskey.resonite.love), verifies the local
+        username with that server, and uses KokoAuth's existing identity lookup.
+        Arbitrary servers are rejected without making an outbound request. A failed
+        upstream lookup returns 503; an unlinked identity or absent bank account returns
+        404. No account is created and no transfer occurs during resolution.
+        Bank receive URLs are parsed without fetching
         them, must use /send on the configured bank origin or the production bank origin,
         and must contain exactly one recipient selector. New links use account=<wallet ID>.
         Legacy sendTo and branchName/accountNumber links remain accepted. Unknown or
@@ -75,7 +82,7 @@ paths:
         - { in: query, name: recipient, schema: { type: string, maxLength: 2048 }, description: 'Unified pasted recipient; mutually exclusive with other selectors' }
         - { in: query, name: branchName, schema: { type: string } }
         - { in: query, name: accountNumber, schema: { type: string } }
-        - { in: query, name: id, schema: { type: string }, description: 'Wallet, KokoAuth ID or Resonite ID; mutually exclusive with other selectors' }
+        - { in: query, name: id, schema: { type: string, maxLength: 2048 }, description: 'Wallet, KokoAuth ID, Resonite ID or Misskey handle; mutually exclusive with other selectors' }
       responses:
         '200':
           description: Public recipient fields only
@@ -85,6 +92,7 @@ paths:
         '400': { description: 'Invalid or ambiguous input; supply exactly one selector' }
         '401': { description: Sign-in required }
         '404': { description: No matching account }
+        '503': { description: Misskey or KokoAuth identity lookup is temporarily unavailable }
   /accounts/{id}:
     parameters:
       - { in: path, name: id, required: true, schema: { type: string } }
@@ -156,7 +164,7 @@ paths:
       summary: Transfer from an owned account, including between the same owner's accounts
       security: [{ bankSession: [] }, { accountApiKey: [] }]
       description: |
-        Supply either recipientId (wallet, koko_<UUID>, legacy UUID or Resonite ID)
+        Supply either recipientId (wallet, koko_<UUID>, legacy UUID, Resonite ID or Misskey handle)
         or recipient (branch and number).
         A session can debit only its main/additional accounts; a legacy API token can debit
         only its own wallet unless it is an administrator. Positive finite decimal amounts
@@ -175,7 +183,7 @@ paths:
               required: [senderId, amount]
               properties:
                 senderId: { type: string }
-                recipientId: { type: string }
+                recipientId: { type: string, maxLength: 2048 }
                 recipient:
                   type: object
                   required: [branchName, accountNumber]
@@ -236,7 +244,7 @@ components:
         - type: object
           required: [matchedBy, isMainAccount]
           properties:
-            matchedBy: { type: string, enum: [account, address, kokoauth, resonite] }
+            matchedBy: { type: string, enum: [account, address, kokoauth, resonite, misskey] }
             isMainAccount: { type: boolean }
     Account:
       allOf:

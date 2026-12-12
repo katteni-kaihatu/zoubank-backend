@@ -1,0 +1,7 @@
+$kind: collection
+name: Misskey transfer recipients
+description: Derived from bank-accounts.openapi.yaml v0.7.0; run only against the isolated recipient test fixture.
+variables:
+  baseUrl: http://127.0.0.1:3404
+  actor: fixture
+  recipientId: fixture

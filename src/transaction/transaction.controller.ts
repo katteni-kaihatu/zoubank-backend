@@ -112,7 +112,7 @@ export class TransactionController {
       if (
         typeof data.recipientId !== 'string' ||
         !data.recipientId ||
-        data.recipientId.length > 128
+        data.recipientId.length > 2048
       )
         throw new BadRequestException('Invalid recipient');
       try {

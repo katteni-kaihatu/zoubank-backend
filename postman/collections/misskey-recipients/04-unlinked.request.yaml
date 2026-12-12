@@ -1,0 +1,12 @@
+$kind: http-request
+name: Do not create an account for an unlinked identity
+order: 4000
+method: GET
+url: '{{baseUrl}}/accounts/resolve?recipient=%40unlinked%40misskey.grid-space.io'
+headers:
+  X-Test-User: '{{actor}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('returns not found for an unlinked identity', () => pm.response.to.have.status(404));

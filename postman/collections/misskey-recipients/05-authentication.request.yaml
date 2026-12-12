@@ -1,0 +1,10 @@
+$kind: http-request
+name: Require a signed-in bank user for recipient lookup
+order: 5000
+method: GET
+url: '{{baseUrl}}/accounts/resolve?recipient=%40fixture%40misskey.grid-space.io'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('requires a bank session', () => pm.response.to.have.status(401));

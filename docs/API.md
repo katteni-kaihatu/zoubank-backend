@@ -24,7 +24,7 @@
 - `GET /accounts`：所有口座の一覧を取得します。
 - `POST /accounts`：口座を追加します。
 - `PATCH /accounts/{id}`：所有口座の名義を変更します。支店名・口座番号は変更できません。
-- `GET /accounts/resolve?id=…`：口座ID、KokoAuth IDなどから送金先を解決します。支店名と口座番号での指定も可能です。
+- `GET /accounts/resolve?recipient=…`：口座ID、KokoAuth ID、支店名と口座番号、Misskeyのアドレスなどから送金先を確認します。`@kokoa@misskey.grid-space.io` のようなアドレスは、連携済みの利用者のメイン口座に対応します。先頭の `@` は省略できます。ぐりすぺとれぞらぶのMisskeyが対象です。`id=…` による従来の指定も使えます。
 
 詳しいフィールドは [口座APIの仕様](../postman/specs/bank-accounts.openapi.yaml) と [複数口座ガイド](../MULTIPLE-ACCOUNTS.md) を参照してください。
 
