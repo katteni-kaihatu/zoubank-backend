@@ -48,6 +48,15 @@ export class TransactionController {
     if (!actor) throw new HttpException('Unauthorized', 401);
     if (!data || typeof data !== 'object' || Array.isArray(data))
       throw new BadRequestException('Invalid transfer');
+    let idempotencyKey: string | undefined;
+    if (data.idempotencyKey !== undefined) {
+      if (
+        typeof data.idempotencyKey !== 'string' ||
+        !/^[A-Za-z0-9._:-]{1,128}$/.test(data.idempotencyKey)
+      )
+        throw new BadRequestException('Invalid idempotencyKey');
+      idempotencyKey = data.idempotencyKey;
+    }
     const senderId = data.senderId ?? apiUser?.id ?? sessionUser?.id;
     if (typeof senderId !== 'string' || !senderId)
       throw new BadRequestException('Sender is required');
@@ -147,6 +156,7 @@ export class TransactionController {
         allowOwnedAccounts: !!sessionUser,
         ...(scopedKey ? { apiKeyId: scopedKey.keyId } : {}),
       },
+      idempotencyKey,
     );
     return { message: 'Transaction completed', transactionId: transaction.id };
   }

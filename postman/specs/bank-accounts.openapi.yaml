@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Zoubank multiple accounts
-  version: 0.7.0
+  version: 0.8.0
   description: |
     A signed-in owner has one legacy/main wallet and any number of additional wallets.
     Existing wallet IDs, balances, transaction references and legacy API-token behavior remain.
@@ -172,6 +172,11 @@ paths:
         concurrent requests cannot overdraw. Transfers to the identical wallet are rejected.
         The response transactionId is the same bank-issued integer as id in both accounts'
         transfer history. It identifies the completed transfer and is not an idempotency key.
+        Optionally supply idempotencyKey on the first request and all its retries.
+        For the same sending account, recipient, amount, memo and customData, retries return
+        the original transactionId without moving funds again. Reusing the key for a
+        different transfer returns 409. Omitting it creates a new transfer on every call.
+        customData.customTransactionId remains metadata only.
         Account API keys require transfer:write and can debit only their associated account,
         even if the owner has other accounts or administrator privileges.
       requestBody:
@@ -180,9 +185,15 @@ paths:
           application/json:
             schema:
               type: object
-              required: [senderId, amount]
+              required: [amount]
               properties:
-                senderId: { type: string }
+                senderId: { type: string, description: Defaults to the authenticated account }
+                idempotencyKey:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                  pattern: '^[A-Za-z0-9._:-]+$'
+                  description: Optional case-sensitive key scoped to the sending account. Keep unchanged on retry.
                 recipientId: { type: string, maxLength: 2048 }
                 recipient:
                   type: object
@@ -198,7 +209,7 @@ paths:
                 customData: { type: object }
       responses:
         '201':
-          description: Committed debit, credit and history record
+          description: Completed transfer or replay of the same transfer
           content:
             application/json:
               schema:
@@ -220,6 +231,7 @@ paths:
         '401': { description: Invalid session or API token }
         '403': { description: Sender account is not owned }
         '404': { description: Sender or recipient does not exist }
+        '409': { description: The same sender already used this key for a different transfer }
 components:
   securitySchemes:
     bankSession: { type: apiKey, in: cookie, name: zoubank-session }

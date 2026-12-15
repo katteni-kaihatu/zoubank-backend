@@ -1,0 +1,16 @@
+$kind: http-request
+name: conflict
+order: 3000
+method: POST
+url: '{{baseUrl}}/transaction'
+headers:
+  - key: x-test-user
+    value: '{{actor}}'
+body:
+  type: json
+  content: '{"recipientId":"{{recipientId}}","amount":70,"idempotencyKey":"{{requestKey}}"}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('HTTP 409', () => pm.response.to.have.status(409));

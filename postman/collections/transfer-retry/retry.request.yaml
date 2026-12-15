@@ -1,0 +1,17 @@
+$kind: http-request
+name: retry
+order: 2000
+method: POST
+url: '{{baseUrl}}/transaction'
+headers:
+  - key: x-test-user
+    value: '{{actor}}'
+body:
+  type: json
+  content: '{"recipientId":"{{recipientId}}","amount":60,"idempotencyKey":"{{requestKey}}"}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('HTTP 201', () => pm.response.to.have.status(201));
+      pm.test('Original transaction returned', () => pm.expect(pm.response.json().transactionId).to.equal(pm.collectionVariables.get('receipt')));

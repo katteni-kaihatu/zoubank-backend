@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -7,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma, User } from '@prisma/client';
+import { isDeepStrictEqual } from 'node:util';
 import { recordTransferWithin } from './ledger';
 
 export type TransferActor = {
@@ -24,6 +26,7 @@ export class TransactionService {
     amount: Prisma.Decimal,
     externalData: Prisma.InputJsonValue,
     actor?: TransferActor,
+    idempotencyKey?: string,
   ) {
     if (
       !amount.isFinite() ||
@@ -32,7 +35,15 @@ export class TransactionService {
     )
       throw new BadRequestException('Invalid transfer');
     return this.prismaService.$transaction((tx) =>
-      this.createWithin(tx, fromUser, toUser, amount, externalData, actor),
+      this.createWithin(
+        tx,
+        fromUser,
+        toUser,
+        amount,
+        externalData,
+        actor,
+        idempotencyKey,
+      ),
     );
   }
 
@@ -43,6 +54,7 @@ export class TransactionService {
     amount: Prisma.Decimal,
     externalData: Prisma.InputJsonValue,
     actor?: TransferActor,
+    idempotencyKey?: string,
   ) {
     if (
       !amount.isFinite() ||
@@ -81,6 +93,41 @@ export class TransactionService {
       !(actor.allowOwnedAccounts && source.ownerId === actor.id)
     )
       throw new ForbiddenException('Sender account is not owned');
-    return recordTransferWithin(tx, source, destination, amount, externalData);
+    // The sending account is locked above. Check permissions even for replays,
+    // then commit the receipt and the balance changes in the same transaction.
+    if (idempotencyKey === undefined)
+      return recordTransferWithin(
+        tx,
+        source,
+        destination,
+        amount,
+        externalData,
+      );
+    const request = { senderId: source.id, key: idempotencyKey };
+    const prior = await tx.transferRequest.findUnique({
+      where: { senderId_key: request },
+      include: { transaction: true },
+    });
+    if (prior) {
+      const transfer = prior.transaction;
+      if (
+        transfer.recipientUserId !== destination.id ||
+        !transfer.amount.equals(amount) ||
+        !isDeepStrictEqual(transfer.externalData, externalData)
+      )
+        throw new ConflictException('Key already used for another transfer');
+      return transfer;
+    }
+    const transfer = await recordTransferWithin(
+      tx,
+      source,
+      destination,
+      amount,
+      externalData,
+    );
+    await tx.transferRequest.create({
+      data: { ...request, transactionId: transfer.id },
+    });
+    return transfer;
   }
 }
